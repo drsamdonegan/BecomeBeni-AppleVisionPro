@@ -1,0 +1,49 @@
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: BeniFPV
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    visionOS: "2.0"
+  createIntermediateGroups: true
+packages:
+  BeniCore:
+    path: ../BeniCore
+targets:
+  BeniFPV:
+    # BecomeBeni: the visionOS app. Set your own bundle prefix and Apple team, either here or on
+    # the command line (BUNDLE_PREFIX=com.you DEVELOPMENT_TEAM=XXXXXXXXXX), and tell the Mac the
+    # same bundle id (BECOMEBENI_BUNDLE_ID, see README).
+    type: application
+    platform: visionOS
+    sources:
+      - FPV
+      - Sources/HeadPose.swift
+      - Sources/Voice/VoiceAudio.swift
+      - Sources/Voice/VoiceCodec.swift
+    dependencies:
+      - package: BeniCore
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "7"
+        BUNDLE_PREFIX: com.example
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).becomebeni
+        PRODUCT_NAME: BecomeBeni
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "39"
+        ENABLE_DEBUG_DYLIB: NO
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: BecomeBeni
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        NSMicrophoneUsageDescription: Send your voice to Beni’s speaker when you hold Talk or turn on Open mic.
+        NSLocalNetworkUsageDescription: BecomeBeni connects to your Mac for Beni’s camera, controls and optional two-way voice.
+        NSBonjourServices:
+          - _benifpv._udp
+        NSHandsTrackingUsageDescription: BecomeBeni reads how far your thumb and index finger are apart and where each hand is, so a pinch with both hands drives Beni. Hand positions stay on Vision Pro.

@@ -1,0 +1,27 @@
+name: Mac bridge tests
+
+on:
+  push:
+    paths: ["bridge/**", ".github/workflows/bridge.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python -m pip install -e 'bridge[bonjour,dev,preview,paired,pairing,calibration]'
+          python -m benibridge.paired_runtime
+      - name: Test
+        run: python -m pytest -q bridge/tests

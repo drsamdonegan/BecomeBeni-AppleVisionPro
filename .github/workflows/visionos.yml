@@ -1,0 +1,28 @@
+name: visionOS build
+
+on:
+  push:
+    paths: ["apple/**", ".github/workflows/visionos.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test BeniCore
+        working-directory: apple/BeniCore
+        run: swift test
+      - name: Generate the project
+        working-directory: apple/BeniFPV
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build BecomeBeni for the visionOS simulator
+        working-directory: apple/BeniFPV
+        run: xcodebuild -project BeniFPV.xcodeproj -scheme BeniFPV -configuration Debug -destination 'generic/platform=visionOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build

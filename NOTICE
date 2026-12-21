@@ -1,0 +1,24 @@
+BecomeBeni - Apple Vision Pro
+Copyright 2026 drsamdonegan and the BecomeBeni contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+BecomeBeni is an independent project. It is not affiliated with, endorsed by or
+sponsored by Mondo Robotics. "Beni" and "Mondo" are trademarks of their owners and
+are used here only to describe compatibility.
+
+Third-party software (not included in this repository)
+------------------------------------------------------
+
+nebi-lib 0.2.0 (https://github.com/lukaville/nebi)
+  Apache License 2.0. Installed by pip as a dependency of the Mac bridge.
+
+Beni is Alive (https://github.com/JameZUK/Beni-is-Alive), revision
+a1f89a0be9f550e06a8e6c1c556638da9b80e599
+  MIT License. Its transport and media modules are downloaded at setup by
+  `python -m benibridge.paired_runtime` into bridge/.build/, checked against
+  pinned SHA-256 digests, and kept together with their own LICENSE file. They
+  are not redistributed in this repository.
+
+Other Python packages (cryptography, bleak, av, zeroconf, numpy, pytest and
+their dependencies) are installed by pip under their own licences.

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.build/
+DerivedData/
+*.xcodeproj
+apple/BeniFPV/Info.plist
+xcuserdata/
+.DS_Store
+fixtures/*.pcap
+fixtures/real_*
+keys/
+*.pem
+*.opusraw
+*.wav
+pitch-reports/
