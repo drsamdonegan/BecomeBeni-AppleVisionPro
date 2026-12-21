@@ -113,6 +113,7 @@ enum Brand {
 @main
 struct BeniFPVApp: App {
     @State private var setup = Setup()
+    @State private var direct = BeniDirect()
 
     var body: some SwiftUI.Scene {
         // A plain window: a value-typed window crashed at launch on the headset (SwiftUI force-
@@ -133,6 +134,11 @@ struct BeniFPVApp: App {
         ImmersiveSpace(id: "fpv") {
             FPVTrial().id(setup.session).environment(setup)
         }.immersionStyle(selection: .constant(.mixed), in: .mixed)
+        // Beni without the Mac (look only): the headset holds Beni's owner session itself.
+        WindowGroup(id: "beni-direct") {
+            BeniDirectView().environment(direct)
+        }
+        .defaultSize(width: 760, height: 820)
     }
 }
 
@@ -202,6 +208,11 @@ private struct FPVMenu: View {
             Button { start() } label: {
                 Text(link.active ? "Resume FPV" : "Start FPV").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).disabled(busy || link.finished).tint(Brand.accent)
+            if !link.active {
+                Button { openWindow(id: "beni-direct") } label: {
+                    Text("Beni direct (no Mac, look only)").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered)
+            }
         }.padding(28)
         .background(Brand.accent.opacity(0.18))
         .task {

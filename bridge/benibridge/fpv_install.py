@@ -7,6 +7,10 @@ the app (BECOMEBENI_BUNDLE_ID, default com.example.becomebeni):
 Copies the Mac key (pan_key.KEY) into BecomeBeni's own
 app container (Library/beni-pan-pair-v1.bin), reads it back and compares (pan_key.provision).
 It touches no other app.
+
+It also leaves Beni's owner identity (~/.config/beni-fpv/pair.json: the three keys only) as
+Library/beni-owner-v1.json, for "Beni direct (no Mac)": the app moves it into its Keychain and
+deletes the file the first time it opens. Nothing else is copied.
 """
 from __future__ import annotations
 
@@ -103,12 +107,62 @@ def refresh_in_background(log=print):
     threading.Thread(target=work, daemon=True).start()
 
 
-def provision(target, device=devicectl, path=pan_key.KEY):
+OWNER = "beni-owner-v1.json"
+OWNER_KEYS = {"identity_priv": 32, "pair_id": 16, "device_pub": 32}
+
+
+def owner_identity(path):
+    """Only the three values a Beni session needs, checked, as the JSON the app reads."""
+    import json
+    data = json.loads(Path(path).read_text())
+    out = {}
+    for key, size in OWNER_KEYS.items():
+        value = data.get(key)
+        if not isinstance(value, str) or len(bytes.fromhex(value)) != size:
+            raise ValueError(f"pair.json has no valid {key}")
+        out[key] = value.lower()
+    return json.dumps(out, sort_keys=True).encode()
+
+
+def share_owner(target, device=devicectl, path=None):
+    """Leave Beni's owner identity in BecomeBeni's container (Library/beni-owner-v1.json) and read it
+    back. The file stays on this Mac only inside a private temporary folder, removed at once."""
+    import hmac
+    import os
+    from . import pilot
+    path = pilot.PROFILE if path is None else Path(path)
+    if not path.exists():
+        return False
+    body = owner_identity(path)
+    domain = ("--device", target, "--domain-type", "appDataContainer", "--domain-identifier", BUNDLE)
+    with TemporaryDirectory() as tmp:
+        os.chmod(tmp, 0o700)
+        local = Path(tmp) / OWNER
+        with open(local, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+            f.write(body)
+        device("device", "copy", "to", *domain, "--source", str(local), "--destination", "Library/" + OWNER,
+               seconds=15)
+        check = Path(tmp) / "check.json"
+        device("device", "copy", "from", *domain, "--source", "Library/" + OWNER,
+               "--destination", str(check), seconds=15)
+        if not hmac.compare_digest(check.read_bytes(), body):
+            raise RuntimeError("Beni owner copy verification failed")
+    return True
+
+
+def provision(target, device=devicectl, path=pan_key.KEY, owner=None):
     pan_key.provision(device, target, path=path, bundle=BUNDLE)
     try:
         share_hosts(target, device)
     except Exception as exc:
         print(f"Mac addresses not left on the headset ({type(exc).__name__}); Bonjour still finds it.")
+    try:
+        if share_owner(target, device, owner):
+            print("Verified Beni pairing for Beni direct (no Mac).", flush=True)
+        else:
+            print("No Beni pairing on this Mac yet: Beni direct (no Mac) stays off.")
+    except Exception as exc:
+        print(f"Beni pairing not copied for Beni direct ({type(exc).__name__}); the Mac path is unaffected.")
 
 
 if __name__ == "__main__":

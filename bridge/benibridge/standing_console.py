@@ -16,7 +16,8 @@ from . import standing_follow as follow, standing_posture as posture, standing_t
 WORDS = {"SIT": ("posture", "SIT"), "STAND": ("posture", "STAND"),
          "TURN": ("turn", 2), "TURN 2": ("turn", 2), "TURN 1": ("turn", 1), "HOLD": ("hold", 2),
          "DRIVE": ("drive", None), "FPV": ("fpv", "FPV"), "HEADDRIVE2": ("fpv", "FPV"),
-         "FORWARD": ("forward", None), "FORWARD 2": ("forward", None), "CALIBRATE": ("calibrate", None)}
+         "FORWARD": ("forward", None), "FORWARD 2": ("forward", None), "CALIBRATE": ("calibrate", None),
+         "SILENCE": ("silence", None)}
 HEADSET = ("HEADLOOK", "HEADVIEW", "HEADNOD")   # typed with their own options, e.g. HEADLOOK SLEW=4
 PROMPT = ("\nType FPV to look and drive (or PRACTICE, CALIBRATE, FORWARD, SIT, STAND, TURN, TURN 1, HOLD,"
           " DRIVE, HEADLOOK, HEADDRIVE; Return or QUIT to close) > ")
@@ -31,6 +32,11 @@ def practice_run(folder, answer="PRACTICE"):
 def forward_run(folder, _=None):
     from . import standing_forward
     return standing_forward.run(folder)
+
+
+def silence_run(folder, _=None):
+    from . import standing_silence
+    return standing_silence.run(folder)
 
 
 def calibrate_run(folder, _=None, turn_run=None, forward=None):
@@ -110,7 +116,7 @@ def run_one(kind, argument, folder, runners=None):
                               hold=lambda folder, channel: turn.run(folder, channel, shape="HOLD"),
                               headset=headset_run, drive=lambda folder, _: drive_run(folder),
                               headdrive=headdrive_run, fpv=fpv_run, forward=forward_run,
-                              practice=practice_run, calibrate=calibrate_run)
+                              practice=practice_run, calibrate=calibrate_run, silence=silence_run)
     try:
         return runners[kind](folder, argument)
     except (KeyboardInterrupt, EOFError):
@@ -129,6 +135,7 @@ def console(folder, read=input, runners=None, log_name="last-run.txt"):
     print("PRACTICE: the same FPV with a stand-in Beni, on any Wi-Fi. Nothing goes to a robot.")
     print("CALIBRATE: TURN 1 in each gear, then FORWARD 2. About eight minutes, 1.5 m clear all round.")
     print("FORWARD: FORWARD 2 alone: tilt, gear and where each direction starts. Optional.")
+    print("SILENCE: the Mac goes quiet mid-push, as a headset taken off would: does Beni stop by itself?")
     print("Close Pilot fully and keep the phone in your hand. Only the Mac on Beni Wi-Fi.")
     print("SIT folds a standing Beni. STAND stands a folded Beni (1 m clear, cable unplugged).")
     print("TURN nudges a standing Beni left and right on ch2, TURN 1 on ch1.")
@@ -167,8 +174,8 @@ def console(folder, read=input, runners=None, log_name="last-run.txt"):
     return runs
 
 
-FPV_WORDS = ("FPV", "PRACTICE", "STAND", "SIT", "CALIBRATE")
-FPV_PROMPT = "\nReturn starts FPV (or type PRACTICE, STAND, SIT, CALIBRATE; QUIT to close) > "
+FPV_WORDS = ("FPV", "PRACTICE", "STAND", "SIT", "CALIBRATE", "SILENCE")
+FPV_PROMPT = "\nReturn starts FPV (or type PRACTICE, STAND, SIT, CALIBRATE, SILENCE; QUIT to close) > "
 
 
 def fpv_choose(answer):

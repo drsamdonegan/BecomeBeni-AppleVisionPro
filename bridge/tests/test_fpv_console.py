@@ -42,7 +42,7 @@ def test_provisioning_copies_the_base_key_into_beni_fpv_only_and_reads_it_back(t
         else:
             Path(dst).write_bytes(store[src])
 
-    fpv_install.provision("HEADSET", device=device, path=key)
+    fpv_install.provision("HEADSET", device=device, path=key, owner=tmp_path / "no-pair.json")
     # the key (written, read back), then this Mac's addresses
     assert len(calls) == 3 and store["Library/beni-pan-pair-v1.bin"] == key.read_bytes()
     assert "Library/beni-mac-hosts.txt" in store

@@ -30,7 +30,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).becomebeni
         PRODUCT_NAME: BecomeBeni
         MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         ENABLE_DEBUG_DYLIB: NO
         CODE_SIGN_STYLE: Automatic
     info:
@@ -43,7 +43,7 @@ targets:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations: {}
         NSMicrophoneUsageDescription: Send your voice to Beni’s speaker when you hold Talk or turn on Open mic.
-        NSLocalNetworkUsageDescription: BecomeBeni connects to your Mac for Beni’s camera, controls and optional two-way voice.
+        NSLocalNetworkUsageDescription: BecomeBeni connects to your Mac, or straight to Beni, for Beni’s camera, controls and optional two-way voice.
         NSBonjourServices:
           - _benifpv._udp
         NSHandsTrackingUsageDescription: BecomeBeni reads how far your thumb and index finger are apart and where each hand is, so a pinch with both hands drives Beni. Hand positions stay on Vision Pro.

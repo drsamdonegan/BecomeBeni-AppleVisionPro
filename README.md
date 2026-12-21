@@ -107,6 +107,19 @@ Type `PRACTICE` at the Mac prompt to try the controls on a simulated Beni first.
 `SIT` stand Beni up or sit it down; `QUIT` closes. Each run writes a short report to
 `bridge/.build/pitch-reports/`.
 
+## Experimental: Beni direct (no Mac)
+
+The app also has a **Beni direct (no Mac, look only)** window: the headset holds Beni's owner
+session itself and shows Beni's camera and status without the Mac. It is **experimental and
+read-only**: it never drives, stands, sits or moves Beni. `fpv_install` copies only the Mac's
+three pairing keys to the app, which moves them into its Keychain and deletes the file.
+
+Driving without the Mac is not built yet. With no Mac in between, nothing can stop the wheels if
+the headset app is suspended (headset taken off, a crash), so it waits on the **SILENCE** test:
+type `SILENCE` at the Mac prompt with Beni standing on a clear floor. The Mac goes completely quiet
+mid-push and measures whether Beni stops by itself within 350 ms. Do not drive without the Mac
+unless that test passes on your Beni.
+
 ## Safety
 
 Read [docs/SAFETY.md](docs/SAFETY.md) before driving. In short:

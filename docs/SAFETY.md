@@ -52,6 +52,13 @@ BecomeBeni does not flash or modify Beni's firmware. It does not set Beni's post
 emergency-stop bit in the drive command, and it changes no robot setting other than the optional
 top speed above.
 
+## Without the Mac (experimental)
+
+The Beni direct window is look-only and sends no drive, posture or move command. Driving without
+the Mac needs Beni to stop by itself within 350 ms when its controller goes silent. The `SILENCE`
+test at the Mac prompt measures this, mid-push on a standing Beni on a clear floor; until it passes
+on your robot, drive only through the Mac.
+
 ## If something goes wrong
 
 Let go with both hands. Then close the Mac window (or press Control-C in it); the bridge sends

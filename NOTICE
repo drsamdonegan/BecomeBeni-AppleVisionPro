@@ -20,5 +20,11 @@ a1f89a0be9f550e06a8e6c1c556638da9b80e599
   pinned SHA-256 digests, and kept together with their own LICENSE file. They
   are not redistributed in this repository.
 
+  The headset's direct Beni link (apple/BeniCore/Sources/BeniCore/BeniLinkCodec.swift,
+  BeniLinkSession.swift, BeniSecure.swift, BeniStatus.swift) is a Swift port of that
+  transport, and its test vectors are generated from it
+  (bridge/tools/beni_link_vectors.py). Copyright (c) 2026 JameZUK, MIT License; see
+  third_party/Beni-is-Alive-LICENSE.txt.
+
 Other Python packages (cryptography, bleak, av, zeroconf, numpy, pytest and
 their dependencies) are installed by pip under their own licences.
