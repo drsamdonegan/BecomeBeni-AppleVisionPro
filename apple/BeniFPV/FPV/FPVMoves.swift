@@ -5,15 +5,13 @@ import SwiftUI
 /// Replaces the drive controls while choosing a move. Stop stays on the main panel.
 struct FPVMoves: View {
     let actions: FPVActions
-    let practice: Bool
     @State private var confirmEnabled = false
 
     var body: some View {
         VStack(spacing: 12) {
             if let selected = actions.selected {
                 Label(selected.title, systemImage: selected.symbol).font(.title2.bold())
-                Text(practice ? "Practice only. No command goes to a robot." :
-                       selected == .dance ? "Beni will nod and sway in place for about three seconds." :
+                Text(selected == .dance ? "Beni will nod and sway in place for about three seconds." :
                        "Check that Beni is on level ground with a clear area on all sides.")
                     .font(.callout).multilineTextAlignment(.center)
                 HStack {
@@ -32,7 +30,7 @@ struct FPVMoves: View {
                     GridRow { move(.left); move(.right) }
                 }
                 .disabled(!actions.ready)
-                Text(actions.waiting ? "Waiting for the Mac…" : actions.hint)
+                Text(actions.waiting ? "Waiting for Beni…" : actions.hint)
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

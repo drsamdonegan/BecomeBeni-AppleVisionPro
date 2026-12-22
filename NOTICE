@@ -7,24 +7,18 @@ BecomeBeni is an independent project. It is not affiliated with, endorsed by or
 sponsored by Mondo Robotics. "Beni" and "Mondo" are trademarks of their owners and
 are used here only to describe compatibility.
 
-Third-party software (not included in this repository)
-------------------------------------------------------
+Third-party software
+--------------------
 
 nebi-lib 0.2.0 (https://github.com/lukaville/nebi)
-  Apache License 2.0. Installed by pip as a dependency of the Mac bridge.
+  Apache License 2.0. Installed by pip for the Mac pairing helper; not included here.
 
 Beni is Alive (https://github.com/JameZUK/Beni-is-Alive), revision
 a1f89a0be9f550e06a8e6c1c556638da9b80e599
-  MIT License. Its transport and media modules are downloaded at setup by
-  `python -m benibridge.paired_runtime` into bridge/.build/, checked against
-  pinned SHA-256 digests, and kept together with their own LICENSE file. They
-  are not redistributed in this repository.
+  Copyright (c) 2026 JameZUK, MIT License; see third_party/Beni-is-Alive-LICENSE.txt.
+  The headset's Beni link (apple/BeniCore/Sources/BeniCore/BeniLinkCodec.swift,
+  BeniLinkSession.swift, BeniSecure.swift, BeniStatus.swift) is a Swift port of its
+  transport, and the link test vectors were generated from it.
 
-  The headset's direct Beni link (apple/BeniCore/Sources/BeniCore/BeniLinkCodec.swift,
-  BeniLinkSession.swift, BeniSecure.swift, BeniStatus.swift) is a Swift port of that
-  transport, and its test vectors are generated from it
-  (bridge/tools/beni_link_vectors.py). Copyright (c) 2026 JameZUK, MIT License; see
-  third_party/Beni-is-Alive-LICENSE.txt.
-
-Other Python packages (cryptography, bleak, av, zeroconf, numpy, pytest and
-their dependencies) are installed by pip under their own licences.
+Other Python packages (cryptography, bleak and nebi's dependencies) are installed by pip
+under their own licences.

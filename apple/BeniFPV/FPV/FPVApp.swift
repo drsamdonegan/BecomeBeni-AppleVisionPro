@@ -1,9 +1,7 @@
 import BeniCore
-import Network
 import QuartzCore
 import RealityKit
 import SwiftUI
-
 
 enum Brand {
     static let name = "BecomeBeni", hud = "BECOMEBENI", symbol = "visionpro"
@@ -14,15 +12,15 @@ enum Brand {
     var last = ""
     var session = UUID()
     /// One link for the app's life: closing and reopening the immersive view keeps it joined.
-    let link = FPVLink()
+    let link: FPVLink
     let voice = FPVVoice()
-    let finder = FPVFinder()
+    let beni = BeniDirect()
 
     init() {
-        link.voice = voice
-        link.settings = ["travel": travel, "curve": curve]
+        BeniOwnerStore.importDroppedFile()         // the pairing the installer left, if any
+        link = FPVLink(beni: beni, voice: voice)
+        push()
     }
-    var typed = UserDefaults.standard.string(forKey: "macHost") ?? ""
     var inSpace = false
     /// The controls window (a real visionOS window, with Apple's bar to move it) is open.
     var controlsOpen = false
@@ -30,18 +28,21 @@ enum Brand {
     @ObservationIgnored var beginInSpace: (() -> Void)?
     @ObservationIgnored var stopInSpace: (() -> Void)?
     /// Settings, kept on the headset: travel cm (5–60), curve tenths (10–40), room dim
-    /// (-1 as the Mac says, 0 off, 1 semi-dark, 2 dark).
+    /// (0 off, 1 semi-dark, 2 dark).
     var travel = Setup.migrated("travel", 25) {
         didSet { UserDefaults.standard.set(travel, forKey: "travel"); push() }
     }
     var curve = Setup.migrated("curve", 20) {
         didSet { UserDefaults.standard.set(curve, forKey: "curve"); push() }
     }
-    var dim = UserDefaults.standard.object(forKey: "dim") as? Int ?? -1 {
+    var dim = Setup.dimmed(UserDefaults.standard.object(forKey: "dim") as? Int) {
         didSet { UserDefaults.standard.set(dim, forKey: "dim") }
     }
 
-    func push() { link.settings = ["travel": travel, "curve": curve] }
+    /// Older versions saved -1 for "as the Mac says", which was semi-dark.
+    static func dimmed(_ saved: Int?) -> Int { saved.map { (0...2).contains($0) ? $0 : 1 } ?? 1 }
+
+    func push() { link.setDrive(travel: travel, curve: curve) }
 
     /// Build 33 mixes the hands before the curve: full at 25 cm, curve 2.0. Older saved values
     /// (30 cm, 3.0) are replaced once; a choice made after that is kept.
@@ -52,68 +53,11 @@ enum Brand {
         }
         return d.object(forKey: key) as? Int ?? value
     }
-    func surroundings(_ fromMac: Int) -> Int { dim >= 0 ? dim : fromMac }
-
-    /// Every way to the Mac at launch, all at once: the address that last worked, the addresses
-    /// the Mac's installer left on the headset, Bonjour, and a typed address.
-    func autoConnect() {
-        if let last = UserDefaults.standard.string(forKey: "lastMac"), !last.isEmpty {
-            link.connect(host: last, label: "last")
-        }
-        for host in Self.macHosts() { link.connect(host: host, label: "mac") }
-        if !typed.isEmpty { link.connect(host: typed) }
-        finder.start(found: { [weak self] endpoint in
-            guard let self, !self.link.finished else { return }
-            self.link.connect(to: endpoint, label: "found")
-        }, failed: { [weak self] error in self?.link.browserFailed(error) })
-    }
-
-    /// Library/beni-mac-hosts.txt: one host per line (the Mac's .local name and its addresses),
-    /// written by the Mac's installer next to the pairing key.
-    static func macHosts() -> [String] {
-        guard let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first,
-              let text = try? String(contentsOf: library.appendingPathComponent("beni-mac-hosts.txt"), encoding: .utf8)
-        else { return [] }
-        return text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && $0.count < 80 && $0.allSatisfy { $0.isLetter || $0.isNumber || ".-:".contains($0) } }
-            .prefix(8).map { $0 }
-    }
-
-    func use(host: String) {
-        typed = host.trimmingCharacters(in: .whitespaces)
-        UserDefaults.standard.set(typed, forKey: "macHost")
-        if !typed.isEmpty { link.connect(host: typed) }
-    }
-}
-
-/// Finds the Mac's FPV program on any network: Bonjour _benifpv._udp (the Mac runs dns-sd -R).
-@MainActor final class FPVFinder {
-    private var browser: NWBrowser?
-
-    func start(found: @escaping @MainActor (NWEndpoint) -> Void,
-               failed: @escaping @MainActor (NWError) -> Void) {
-        guard browser == nil else { return }
-        let b = NWBrowser(for: .bonjour(type: "_benifpv._udp", domain: nil), using: .udp)
-        b.browseResultsChangedHandler = { results, _ in
-            let all = results.map(\.endpoint)
-            Task { @MainActor in for e in all { found(e) } }
-        }
-        b.stateUpdateHandler = { state in
-            switch state {
-            case .waiting(let e), .failed(let e): Task { @MainActor in failed(e) }
-            default: break
-            }
-        }
-        b.start(queue: .main)
-        browser = b
-    }
 }
 
 @main
 struct BeniFPVApp: App {
     @State private var setup = Setup()
-    @State private var direct = BeniDirect()
 
     var body: some SwiftUI.Scene {
         // A plain window: a value-typed window crashed at launch on the headset (SwiftUI force-
@@ -134,11 +78,6 @@ struct BeniFPVApp: App {
         ImmersiveSpace(id: "fpv") {
             FPVTrial().id(setup.session).environment(setup)
         }.immersionStyle(selection: .constant(.mixed), in: .mixed)
-        // Beni without the Mac (look only): the headset holds Beni's owner session itself.
-        WindowGroup(id: "beni-direct") {
-            BeniDirectView().environment(direct)
-        }
-        .defaultSize(width: 760, height: 820)
     }
 }
 
@@ -147,7 +86,6 @@ private struct FPVMenu: View {
     @Environment(\.openImmersiveSpace) private var enter
     @Environment(\.dismissWindow) private var dismiss
     @Environment(\.openWindow) private var openWindow
-    @State private var typing = ""
     @State private var busy = false
 
     private var link: FPVLink { setup.link }
@@ -157,25 +95,16 @@ private struct FPVMenu: View {
             Label(Brand.hud, systemImage: Brand.symbol).font(.system(size: 52, weight: .heavy))
                 .foregroundStyle(Brand.accent)
             Text("Look around to aim Beni. Pinch with both hands and push to drive.")
-            Text("Type FPV (or PRACTICE) on the Mac. BecomeBeni finds the Mac by itself.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Text(macLine).font(.callout.bold()).foregroundStyle(link.linkState == .connected ? .mint : .yellow)
-                if link.mode == "practice" {
-                    Text("PRACTICE · stand-in Beni").font(.caption.bold())
-                        .padding(.horizontal, 8).padding(.vertical, 3).background(.blue.opacity(0.4), in: Capsule())
-                }
+            Text("Join Beni's Wi-Fi on this headset, then start.").foregroundStyle(.secondary)
+            if link.joined || link.finished {
+                Text(link.downLine ?? (link.finished ? link.status : "Connected to Beni")).font(.callout.bold())
+                    .foregroundStyle(link.linkState == .connected ? .mint : .yellow)
             }
-            if !link.beniDetail.isEmpty { Text(link.beniDetail).font(.callout) }
             if link.linkState == .connected {
                 HStack(spacing: 8) {
                     Button("Stand") { link.stand() }.buttonStyle(.bordered)
                     Button("Sit") { link.sit() }.buttonStyle(.bordered)
-                    Spacer()
-                    ForEach(0..<3, id: \.self) { g in
-                        Button(FPVLink.gearNames[g]) { link.askGear(g) }
-                            .buttonStyle(.bordered).tint(link.gear == g ? Brand.accent : .gray)
-                    }
+                    BatteryTag(percent: link.battery)
                 }
                 VoiceBar(voice: setup.voice)
             }
@@ -185,64 +114,32 @@ private struct FPVMenu: View {
                 Stepper(String(format: "Speed curve %.1f (higher: gentler start)", Double(setup.curve)/10),
                         value: $s.curve, in: 10...40, step: 5)
                 Picker("Room around the picture", selection: $s.dim) {
-                    Text("As the Mac says").tag(-1)
                     Text("Off").tag(0)
                     Text("Semi-dark").tag(1)
                     Text("Dark").tag(2)
                 }
-            }
-            HStack {
-                TextField("Mac address (only if not found)", text: $typing)
-                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                Button("Use") { setup.use(host: typing) }.disabled(typing.isEmpty)
+                BeniAddress(beni: setup.beni).disabled(link.joined)
+                ShareLink(items: FPVLog.files()) { Label("Share run logs", systemImage: "square.and.arrow.up") }
             }
             if !setup.last.isEmpty { Text(setup.last).foregroundStyle(.mint).font(.callout) }
-            if link.linkState != .connected && !link.active {
-                // A Mac at its word prompt starts a stand-in practice (never a real Beni run).
-                Button { link.requestPractice() } label: {
-                    Text(link.practiceAsked.map { Date.now.timeIntervalSince($0) < 6 } == true
-                         ? "Asking the Mac for practice…" : "Practice (stand-in Beni)")
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered).disabled(link.finished)
-            }
             Button { start() } label: {
                 Text(link.active ? "Resume FPV" : "Start FPV").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).disabled(busy || link.finished).tint(Brand.accent)
-            if !link.active {
-                Button { openWindow(id: "beni-direct") } label: {
-                    Text("Beni direct (no Mac, look only)").frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered)
+            if link.joined && !setup.inSpace {
+                Button { link.end() } label: { Text("Disconnect from Beni").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
             }
         }.padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Brand.accent.opacity(0.18))
-        .task {
-            typing = setup.typed
-            setup.autoConnect()
-        }
-    }
-
-    private var macLine: String {
-        if link.finished { return link.status }
-        if link.localNetworkDenied && link.linkState != .connected {
-            return "Local Network is off for BecomeBeni: Settings → Privacy & Security → Local Network"
-        }
-        switch link.linkState {
-        case .searching: return "Looking for the Mac…"
-        case .joining: return "Connecting to the Mac…"
-        case .connected:
-            let via = ["last": "last address", "mac": "Mac's address", "found": "found on the network",
-                       "typed": "typed address"][link.joinedVia]
-            return via.map { "Mac connected (\($0))" } ?? "Mac connected"
-        case .reconnecting: return "Reconnecting to the Mac…"
-        case .paused: return "Paused"
-        }
     }
 
     private func start() {
         guard !busy else { return }
         busy = true
         setup.last = ""
-        if !setup.inSpace { setup.session = UUID(); setup.link.resetForStart() }
+        if !setup.inSpace { setup.session = UUID() }
+        setup.link.join()
         Task {
             defer { busy = false }
             switch await enter(id: "fpv") {
@@ -252,6 +149,20 @@ private struct FPVMenu: View {
             case .userCancelled: break
             default: setup.last = "Close other immersive spaces first."
             }
+        }
+    }
+}
+
+/// Where Beni is: its own Wi-Fi (the usual), or its address on another network.
+private struct BeniAddress: View {
+    @Bindable var beni: BeniDirect
+
+    var body: some View {
+        HStack {
+            Text("Beni at").font(.callout).foregroundStyle(.secondary)
+            TextField("Beni address", text: $beni.host).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+            Button("Beni's Wi-Fi") { beni.host = BeniDirect.hotspot }
+                .buttonStyle(.bordered).disabled(beni.host == BeniDirect.hotspot)
         }
     }
 }
@@ -331,16 +242,16 @@ private struct VoiceBar: View {
 
     private var voiceLine: String {
         guard voice.listen else { return "" }
-        switch voice.macState {
-        case "on": return voice.hearing ? "Listening to Beni" : "Waiting for Beni's sound…"
-        case "starting": return "Turning on Beni's microphone…"
-        case "error": return "Voice off: \(voice.macDetail). Trying again…"
-        default: return voice.macDetail.isEmpty ? "Voice waits for Beni's link" : voice.macDetail
+        switch voice.state {
+        case .on: return voice.hearing ? "Listening to Beni" : "Waiting for Beni's sound…"
+        case .starting: return "Turning on Beni's microphone…"
+        case .error: return "Voice off: \(voice.detail). Trying again…"
+        case .off, .stopping: return "Voice waits for Beni's link"
         }
     }
 }
 
-/// Throttle and turn as the Mac makes them (standing_fpv.mix): the hands mixed, then the curve
+/// Throttle and turn as the control loop makes them (BeniDrive): the hands mixed, then the curve
 /// on each axis, so the owner sees how far full is.
 enum DriveMix {
     static func axes(_ left: Int, _ right: Int, travel: Int, curve: Double) -> (throttle: Double, turn: Double) {
@@ -432,7 +343,7 @@ private struct RecordStatus: View {
     let link: FPVLink
 
     var body: some View {
-        if link.mode == "beni" {
+        if link.linkState == .connected {
             HStack(spacing: 8) {
                 if link.recording.recording {
                     Label("SD  " + link.recording.duration, systemImage: "circle.fill")
@@ -460,7 +371,7 @@ private struct FPVControlsBody: View {
         VStack(spacing: 10) {
             HStack {
                 Text(Brand.hud).font(.title.bold()).foregroundStyle(Brand.accent)
-                if link.mode == "practice" { tag("PRACTICE", .blue) }
+                BatteryTag(percent: link.battery)
                 if link.active && !link.actions.open {
                     Text(String(format: "Your nod  %+.1f°", Double(link.angle)/10)).font(.callout.monospacedDigit())
                 }
@@ -476,24 +387,28 @@ private struct FPVControlsBody: View {
             if let down = link.downLine {
                 Text(down).font(.callout.bold()).foregroundStyle(.yellow).multilineTextAlignment(.center)
             }
-            if link.beniState == "sitting" {
+            if link.linkState == .connected && [.running, .paused, .standingUp].contains(link.beniState) {
+                Button("Sit Beni down") { press("sit") { link.sit() } }.buttonStyle(.bordered)
+            }
+            if link.beniState == .sitting {
                 Button("Stand Beni up") { press("stand") { link.stand() } }
                     .buttonStyle(.borderedProminent).tint(Brand.accent)
             }
             if link.actions.open {
-                FPVMoves(actions: link.actions, practice: link.mode == "practice")
+                FPVMoves(actions: link.actions)
             } else if link.active && link.following {
                 Text(link.actions.busy ? "Waiting for Beni to recover…" : link.driving ? "DRIVING" :
                        "Pinch both hands and push to drive. Release for moves.")
                     .font(.callout.bold()).foregroundStyle(link.driving ? Brand.accent : .white)
                 HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { g in
+                    Text("Gear").font(.caption).foregroundStyle(.secondary)
+                    ForEach(FPVLink.gearNames.indices, id: \.self) { g in
                         Button(FPVLink.gearNames[g]) { press("gear") { link.askGear(g) } }
                             .buttonStyle(.bordered).tint(link.gear == g ? Brand.accent : .gray)
                             .disabled(link.driving || link.actions.busy)
                     }
+                    if link.gear != link.askedGear { tag("Changes when the wheels stop", .yellow) }
                 }
-                if link.gearRefused { tag("Gear unchanged: stop the wheels, or CALIBRATE for Sport", .yellow) }
                 SpeedRow(link: link, press: press)
                 HStack(spacing: 8) {
                     if link.lookPaused { tag("Head turn paused", .yellow) }
@@ -502,12 +417,10 @@ private struct FPVControlsBody: View {
             }
             if (link.active || link.linkState == .connected) && !link.actions.open {
                 VoiceBar(voice: setup.voice)
-                NoiseRow(link: link, press: press)
+                NoiseRow(voice: setup.voice, press: press)
             }
             if !link.actions.message.isEmpty {
                 Text(link.actions.message).font(.callout.bold()).foregroundStyle(.white)
-            } else if link.following && link.active && link.actions.status.isEmpty && link.beniState == "running" {
-                Text("Waiting for a Mac bridge with Moves support…").font(.caption)
             }
             if !handStatus.isEmpty { Text(handStatus).font(.caption).foregroundStyle(.yellow) }
             if !link.pictureNote.isEmpty {
@@ -557,8 +470,8 @@ private struct FPVControlsBody: View {
 }
 
 /// The controls window: Apple's window bar under it moves it anywhere. It stays open through
-/// pauses, rejoins, restarts and Stop, so it keeps the place the owner gave it; while FPV is not
-/// running it offers Start FPV and Practice. Closing it while stopped brings the menu back.
+/// pauses, reconnects and Stop, so it keeps the place the owner gave it; while FPV is not running
+/// it offers Start FPV. Closing it while stopped brings the menu back.
 private struct FPVControlsWindow: View {
     @Environment(Setup.self) private var setup
     @Environment(\.openImmersiveSpace) private var enter
@@ -572,13 +485,9 @@ private struct FPVControlsWindow: View {
         VStack(spacing: 12) {
             FPVControlsBody(handStatus: "")
             if !setup.inSpace {
-                if link.linkState != .connected && !link.active {
-                    Button { link.requestPractice() } label: {
-                        Text("Practice (stand-in Beni)").frame(maxWidth: .infinity)
-                    }.buttonStyle(.bordered).disabled(link.finished)
-                }
                 Button { start() } label: {
-                    Text(link.active ? "Resume FPV" : "Start FPV").frame(maxWidth: .infinity)
+                    Text(link.active ? "Resume FPV" : "Start FPV")
+                        .frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).disabled(busy || link.finished).tint(Brand.accent)
             }
             Button("Menu") { openWindow(id: "fpv-home") }.buttonStyle(.bordered)
@@ -602,7 +511,8 @@ private struct FPVControlsWindow: View {
         guard !busy else { return }
         busy = true
         setup.last = ""
-        if !setup.inSpace { setup.session = UUID(); setup.link.resetForStart() }
+        if !setup.inSpace { setup.session = UUID() }
+        setup.link.join()
         Task {
             defer { busy = false }
             if case .opened = await enter(id: "fpv") { dismissWindow(id: "fpv-home") }
@@ -712,12 +622,8 @@ private struct FPVTrial: View {
                 }
         )
         .onChange(of: wallPinch) { _, _ in link.pinchEvents(wallPinch) }
-        .onChange(of: link.wallsOn, initial: true) { _, on in
-            walls.isEnabled = on
-            link.note("pinch walls \(on ? "on" : "off")")
-        }
         .preferredSurroundingsEffect(link.showingCamera
-                                     ? [nil, SurroundingsEffect.semiDark, .dark][setup.surroundings(link.surroundings)] : nil)
+                                     ? [nil, SurroundingsEffect.semiDark, .dark][setup.dim] : nil)
         .task {
             link.onClick = { [click] engaged in click.play(engaged) }
             let handTask = Task { @MainActor in
@@ -745,7 +651,7 @@ private struct FPVTrial: View {
             }
             guard !Task.isCancelled, !closing else { return }
             link.readForward = { [head] in head.forward() }
-            link.submit = { [view] in view.submit($0) }
+            link.submit = { [view] id, buffer in view.submit(id: id, buffer) }
             setup.beginInSpace = { [head, view] in
                 link.begin()
                 if link.active, let pose = head.transform() { view.place(pose) }
@@ -756,7 +662,6 @@ private struct FPVTrial: View {
             }
             setup.inSpace = true
             link.note("space opened")
-            setup.autoConnect()
             link.resume()
             // Resume FPV: the run carried on while the view was closed; put the picture back in
             // front of the head, as Begin does.
@@ -802,6 +707,12 @@ private struct FPVTrial: View {
         if !setup.controlsOpen {
             VStack(spacing: 8) {
                 Text(link.status).font(.callout.bold()).multilineTextAlignment(.center)
+                if let down = link.downLine, down != link.status {
+                    Text(down).font(.caption.bold()).foregroundStyle(.yellow)
+                }
+                if link.beniState == .sitting {
+                    Button("Stand Beni up") { link.stand() }.buttonStyle(.borderedProminent).tint(Brand.accent)
+                }
                 Text(setup.voice.micLine).font(.caption.bold())
                     .foregroundStyle(setup.voice.micLive ? .red : .secondary)
                 if link.active && link.following { RecordStatus(link: link) }
@@ -831,7 +742,7 @@ private struct FPVTrial: View {
     }
 
     /// The immersive view closed (Stop, the Digital Crown, or visionOS): the link pauses and stays
-    /// joined, so Resume FPV carries on with no code and no new run on the Mac. The controls
+    /// joined, so Resume FPV carries on. The controls
     /// window, if open, stays where the owner left it and offers Start FPV; otherwise the menu.
     private func leaveSpace() {
         guard !closing else { return }
@@ -845,55 +756,64 @@ private struct FPVTrial: View {
         setup.inSpace = false
         setup.beginInSpace = nil
         setup.stopInSpace = nil
-        setup.last = link.finished ? link.status : "Paused. Choose Resume FPV to carry on."
+        setup.last = link.finished ? "" : link.active ? "Paused. Choose Resume FPV to carry on." : ""
         if !setup.controlsOpen { open(id: "fpv-home") }
     }
 }
 
 
-/// Beni noise: how much of Beni's own fan the Mac takes out of what Beni hears. The buttons ask;
-/// the highlighted one is the level the Mac says it is using.
-struct NoiseRow: View {
-    let link: FPVLink
+/// Beni noise: how much of Beni's own fan the headset takes out of what Beni hears.
+private struct NoiseRow: View {
+    let voice: FPVVoice
     let press: (String, () -> Void) -> Void
-    static let levels = [("off", "Off"), ("low", "Low"), ("high", "High")]
 
     var body: some View {
         HStack(spacing: 6) {
             Text("Beni noise").font(.caption).foregroundStyle(.secondary)
-            ForEach(Self.levels, id: \.0) { level, name in
-                Button(name) { press("noise") { link.askNoise(level) } }
-                    .buttonStyle(.bordered).tint(link.noise == level ? Brand.accent : .gray)
+            ForEach(FPVNoiseLevel.allCases, id: \.self) { level in
+                Button(level.title) { press("noise") { voice.noise = level } }
+                    .buttonStyle(.bordered).tint(voice.noise == level ? Brand.accent : .gray)
             }
-            if !link.noise.isEmpty, let asked = link.askedNoise, asked != link.noise {
-                ProgressView().controlSize(.mini)
+            if voice.listen && voice.noise != .off && voice.noiseFailed {
+                Text("Filter not running").font(.caption).foregroundStyle(.yellow)
             }
         }
     }
 }
 
-
-/// Top speed: Normal is today's driving; Fast drives forward pushes in Sport, with the extra speed
-/// only at the end of the push (backward unchanged). The highlighted one is what the Mac uses.
-struct SpeedRow: View {
+/// Top speed: Normal drives in the chosen gear; Fast drives forward pushes in Sport, with the extra
+/// speed only at the end of the push (backward unchanged).
+private struct SpeedRow: View {
     let link: FPVLink
     let press: (String, () -> Void) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-            Text("Top speed").font(.caption).foregroundStyle(.secondary)
-            ForEach([("normal", "Normal"), ("fast", "Fast")], id: \.0) { value, name in
-                Button(name) { press("speed") { link.askSpeed(value) } }
-                    .buttonStyle(.bordered).tint(link.speed == value ? Brand.accent : .gray)
-                    .disabled(link.driving)
+            HStack(spacing: 6) {
+                Text("Top speed").font(.caption).foregroundStyle(.secondary)
+                ForEach([false, true], id: \.self) { fast in
+                    Button(fast ? "Fast" : "Normal") { press("speed") { link.askFast(fast) } }
+                        .buttonStyle(.bordered).tint(link.fast == fast ? Brand.accent : .gray)
+                        .disabled(link.driving)
+                }
+            }
+            if link.fast && !link.fastOff.isEmpty {
+                Text(link.fastOff == "no_faster" ? "Fast is off this run: Beni measured no faster in Sport."
+                                                 : "Fast is off this run: Beni tipped while in Sport.")
+                    .font(.caption).foregroundStyle(.yellow)
             }
         }
-        if link.speed == "fast" && !link.fastOff.isEmpty {
-            Text(link.fastOff == "no_faster" ? "Fast is off this run: Beni measured no faster in Sport."
-                                             : "Fast is off this run: Beni tipped while in Sport.")
-                .font(.caption).foregroundStyle(.yellow)
-        }
+    }
+}
+
+private struct BatteryTag: View {
+    let percent: Int?
+
+    var body: some View {
+        if let percent {
+            Label("Beni \(percent)%", systemImage: percent < 30 ? "battery.25percent" : "battery.100percent")
+                .font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                .background((percent < 30 ? Color.yellow : .mint).opacity(0.3), in: Capsule())
         }
     }
 }

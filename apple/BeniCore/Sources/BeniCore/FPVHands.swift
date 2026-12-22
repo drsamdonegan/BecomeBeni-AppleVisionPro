@@ -15,7 +15,7 @@ import simd
 /// hold began after FPV went live; the origins are the hand positions and the level head-forward
 /// axis at that moment. Each hand's stick is its travel along that axis, in millimetres. A hold that
 /// drops for under 300 ms and returns resumes with the same origins (the last values are kept for
-/// 150 ms, then ramp to zero); at 300 ms the drive is released ("drive0" to the Mac).
+/// 150 ms, then ramp to zero); at 300 ms the drive is released.
 public struct FPVHands: Equatable, Sendable {
     public enum Side: Int, CaseIterable, Sendable { case left = 0, right = 1 }
 
@@ -213,12 +213,6 @@ public struct FPVHands: Equatable, Sendable {
         return .released(drop)
     }
 
-    /// The Mac's answer suffix while driving, ":t<left>:<right>" millimetres, else nil.
-    public var answer: String? {
-        guard engaged else { return nil }
-        return ":t\(mm[0]):\(mm[1])"
-    }
-
     public static func level(_ forward: SIMD3<Float>?) -> SIMD3<Float>? {
         guard let forward else { return nil }
         let flat = SIMD3<Float>(forward.x, 0, forward.z)
@@ -239,7 +233,7 @@ public struct FPVHands: Equatable, Sendable {
     }
 }
 
-/// Counts of Apple's pinch events by hand, for the Mac's diagnostics.
+/// Counts of Apple's pinch events by hand, for the run log.
 public struct PinchEvents: Equatable, Sendable {
     public enum Kind: Int, Sendable { case began = 0, ended = 1, cancelled = 2 }
     /// [left, right, none][began, ended, cancelled]
@@ -291,7 +285,7 @@ public struct PinchEvents: Equatable, Sendable {
     }
 }
 
-/// The diagnostics line sent to the Mac every 0.5 s: "hdiag L<t>:<gap>:<c>:<s>:<h> R... E<events>
+/// The run log's line about the hands: "hdiag L<t>:<gap>:<c>:<s>:<h> R... E<events>
 /// P<pose nil> B<both-held tenths> D<drops> G<engagements>".
 public enum FPVHandReport {
     public static func line(_ hands: FPVHands, _ events: PinchEvents, now: Double) -> String {

@@ -2,7 +2,7 @@ name: visionOS build
 
 on:
   push:
-    paths: ["apple/**", ".github/workflows/visionos.yml"]
+    paths: ["apple/**", "integration/**", "fixtures/**", ".github/workflows/visionos.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -18,6 +18,8 @@ jobs:
       - name: Test BeniCore
         working-directory: apple/BeniCore
         run: swift test
+      - name: Check the headset's Beni link against a stand-in Beni
+        run: sh integration/beni-link-loopback.sh "$RUNNER_TEMP/loop"
       - name: Generate the project
         working-directory: apple/BeniFPV
         run: |

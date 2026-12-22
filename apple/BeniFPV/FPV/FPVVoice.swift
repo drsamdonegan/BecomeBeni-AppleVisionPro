@@ -1,59 +1,79 @@
 import AVFAudio
-import CryptoKit
+import BeniCore
 import Foundation
 import Observation
 
-/// BecomeBeni voice: Listen to Beni and talk through it, over FPV's own link to the Mac.
-/// VoiceAudio and VoiceCodec (Sources/Voice) do the audio and Opus work; there is no TLS,
-/// certificate or code. Audio frames are sealed with
-/// ChaCha20-Poly1305 under a key from the session key (the Mac's fpv_voice.Sealer).
+/// BecomeBeni voice: Listen to Beni and talk through it, over the headset's own link to Beni.
+/// VoiceAudio plays and records, BeniCore's BeniVoice moves the finished Opus packets, and FPVNoise
+/// takes Beni's own fan out of what is played.
 ///
-/// The app tells the Mac what it wants ("voice <listen> <mic> <talk n>") and repeats it until the
-/// Mac's "voice" line matches. After a lapse Listen resumes by itself; the microphone resumes only
-/// from Open mic and only when the lapse was under 60 s. Voice never touches driving or the look.
+/// `want` says what the person asked for; Beni's side follows it. After a lapse Listen resumes by
+/// itself; the microphone resumes only from Open mic and only when the lapse was under 60 s. Voice
+/// never touches driving or the look.
 @MainActor @Observable final class FPVVoice {
-    enum Mic: String { case off, held, open }
+    typealias Mic = BeniVoice.Mic
 
     var listen = false { didSet { if listen != oldValue { wishChanged() } } }
     private(set) var mic = Mic.off
-    var volume: Float = 0.65 { didSet { audio.volume(volume) } }
-    /// The Mac's word: off, starting, on, stopping, error.
-    private(set) var macState = "off"
-    private(set) var macDetail = ""
+    var volume = UserDefaults.standard.object(forKey: "beniVolume") as? Float ?? 0.65 {
+        didSet { audio.volume(volume); UserDefaults.standard.set(volume, forKey: "beniVolume") }
+    }
+    /// Beni's side of the voice link, and why it is off after a fault.
+    private(set) var state = BeniVoice.State.off
+    private(set) var detail = ""
     private(set) var hearing = false
     private(set) var notice = "" { didSet { if !notice.isEmpty && notice != oldValue { note(notice) } } }
     private(set) var permission = AVAudioApplication.shared.recordPermission
     /// The red mark: the microphone is live and its audio is going to Beni.
     var micLive: Bool { mic != .off && transmitting }
 
-    @ObservationIgnored var sendWish: ((String) -> Void)?
-    /// A short note for the Mac's report: why the mic went off, permission, audio faults.
-    @ObservationIgnored var sendNote: ((String) -> Void)?
-    private func note(_ text: String) {
-        let clean = text.unicodeScalars.filter { $0.isASCII && $0.value >= 32 }.map(String.init).joined()
-        sendNote?("vnote " + String(clean.prefix(110)))
+    /// Remembered on this headset. Low unless chosen otherwise, as on the Mac.
+    var noise = FPVNoiseLevel(rawValue: UserDefaults.standard.string(forKey: "beniNoise") ?? "") ?? .low {
+        didSet {
+            guard noise != oldValue else { return }
+            UserDefaults.standard.set(noise.rawValue, forKey: "beniNoise")
+            note("noise \(noise.rawValue)")
+            rawUntil = 0
+            noiseFailed = false
+            if noise != .off { filter.warmUp() }
+        }
     }
-    /// Re-read the microphone permission (the menu shows it, with a way to Settings).
-    func refreshPermission() { permission = AVAudioApplication.shared.recordPermission }
-    @ObservationIgnored var sendTalk: ((Data) -> Void)?
+    /// The filter could not run: Beni is played as it is, and the filter is tried again.
+    private(set) var noiseFailed = false
+
+    @ObservationIgnored var onWant: ((BeniVoice.Want) -> Void)?
+    /// One packet from the microphone, and the utterance it belongs to.
+    @ObservationIgnored var onTalk: ((Data, UInt64) -> Void)?
     @ObservationIgnored private let audio = VoiceAudio()
-    @ObservationIgnored private var talk = 0
+    @ObservationIgnored private let filter = FPVNoise()
+    @ObservationIgnored private var talk: UInt64 = 0
     @ObservationIgnored private var playing = false
-    @ObservationIgnored private var transmitting = false
-    @ObservationIgnored private var lastWish = 0.0
+    private var transmitting = false
     @ObservationIgnored private var lapseStart: Double?
+    @ObservationIgnored private var audioRetryAt = 0.0
     @ObservationIgnored private var holdLimit: Task<Void, Never>?
+    // the noise filter: frames in it now, frames it could not clean in a row
+    @ObservationIgnored private var filtering = 0
+    @ObservationIgnored private var filterRun = 0
+    @ObservationIgnored private var missed = 0
+    @ObservationIgnored private var rawUntil = 0.0
+    private static let filterLimit = 3           // 60 ms, as on the Mac: then the original is played
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     init() {
         audio.onFailure = { [weak self] reason in self?.audioFailed(reason) }
         audio.onPacket = { [weak self] packet in
-            guard let self, self.transmitting, self.mic != .off, self.macState == "on" else { return }
-            self.sendTalk?(packet)
+            guard let self, self.transmitting, self.mic != .off, self.state == .on else { return }
+            self.onTalk?(packet, self.talk)
         }
     }
 
-    var wish: String { "voice \(listen ? 1 : 0) \(mic.rawValue) \(talk)" }
+    var want: BeniVoice.Want { BeniVoice.Want(listen: listen, mic: mic, talk: talk) }
+
+    private func note(_ text: String) { FPVLog.shared.add("voice \(text)") }
+
+    /// Re-read the microphone permission (the menu shows it, with a way to Settings).
+    func refreshPermission() { permission = AVAudioApplication.shared.recordPermission }
 
     // ---- the person's controls ---------------------------------------------------------------
 
@@ -84,7 +104,6 @@ import Observation
             }
         }
         wishChanged()
-        applyLocal()
     }
 
     func askPermission(then mode: Mic? = nil) {
@@ -109,45 +128,60 @@ import Observation
 
     // ---- the link ----------------------------------------------------------------------------
 
-    /// The Mac's "voice <state> <mic> <talk> <hearing> <detail…>" line.
-    func macLine(_ fields: [String]) {
-        guard fields.count >= 5, fields[0] == "voice" else { return }
-        if macState != fields[1] { macState = fields[1] }
-        let detail = fields.dropFirst(5).joined(separator: " ")
-        if macDetail != detail { macDetail = detail }
-        let hear = fields[4] == "1"
-        if hearing != hear { hearing = hear }
-        applyLocal()
-        let agrees = (macState == "on") == listen && (!listen || fields[2] == (macState == "on" ? mic.rawValue : "off"))
-        if !agrees && now - lastWish >= 0.5 { sayWish() }
-    }
-
-    /// Beni's microphone, opened.
-    func heard(_ opus: Data) {
-        guard listen, playing, VoiceCodec.isVoicePacket(opus) else { return }
-        audio.receive(opus)
-    }
-
-    /// Called about every 25 ms by the link: repeats the wish every 2 s, and handles a lapse.
-    func tick(linked: Bool) {
+    /// Called about every 25 ms by the link, with Beni's side of the voice.
+    func tick(linked: Bool, state: BeniVoice.State, detail: String, hearing: Bool) {
+        if self.state != state { self.state = state }
+        if self.detail != detail { self.detail = detail }
+        if self.hearing != hearing { self.hearing = hearing }
         if !linked {
             if lapseStart == nil {
                 lapseStart = now
                 if mic == .held { setMic(.off) }       // a held talk never survives a lapse
                 stopTransmit()
             }
-            return
-        }
-        if let start = lapseStart {
+        } else if let start = lapseStart {
             lapseStart = nil
             if mic == .open && now - start >= 60 {
-                mic = .off                              // a long lapse: the mic stays off
                 notice = "Mic turned off after the link was down for a minute."
+                setMic(.off)                            // a long lapse: the mic stays off
             }
-            sayWish()
-            applyLocal()
         }
-        if now - lastWish >= 2 { sayWish() }
+        applyLocal()
+    }
+
+    /// Beni's microphone: cleaned if the filter keeps up, otherwise exactly as it came.
+    func heard(_ opus: Data) {
+        guard listen, playing, VoiceCodec.isVoicePacket(opus) else { return }
+        guard noise != .off, now >= rawUntil else { audio.receive(opus); return }
+        guard filtering < Self.filterLimit else {
+            filterRun += 1                              // what is still in the filter is too late now
+            audio.receive(opus)
+            return
+        }
+        filtering += 1
+        let run = filterRun
+        filter.clean(opus, wet: noise.wet) { [weak self] sound in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.cleaned(sound, opus, run) } }
+        }
+    }
+
+    private func cleaned(_ sound: FPVNoise.Sound?, _ opus: Data, _ run: Int) {
+        filtering -= 1
+        guard listen, playing, run == filterRun else { return }
+        if let sound {
+            missed = 0
+            if noiseFailed { noiseFailed = false }
+            audio.play(sound.pcm)
+            return
+        }
+        audio.receive(opus)
+        missed += 1
+        if missed >= 5 {
+            missed = 0
+            rawUntil = now + 10
+            if !noiseFailed { noiseFailed = true; note("noise filter not running, playing Beni as it is") }
+            filter.restart()
+        }
     }
 
     func pause() {
@@ -156,36 +190,35 @@ import Observation
     }
 
     func shutDown() {
-        listen = false
+        holdLimit?.cancel()
+        holdLimit = nil
         mic = .off
-        stopTransmit()
+        if listen { listen = false } else { wishChanged() }
         if playing { audio.stop(); playing = false }
     }
 
     private func wishChanged() {
         if !listen && mic != .off { mic = .off }
-        for delay in [0.0, 0.05, 0.15] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.sayWish() }
-        }
+        if listen && noise != .off { filter.warmUp() }
+        onWant?(want)
         applyLocal()
     }
 
-    private func sayWish() {
-        lastWish = now
-        sendWish?(wish)
-    }
-
-    /// Local audio follows the Mac: play only while Beni's microphone is on, send only while the
-    /// Mac accepts talk.
+    /// Local audio follows Beni's side: play only while Beni's microphone is on, send only while
+    /// Beni takes talk.
     private func applyLocal() {
-        let on = macState == "on" && listen
+        let on = state == .on && listen
         if on && !playing {
+            guard now >= audioRetryAt else { return }
             do {
                 try audio.start()
                 audio.volume(volume)
                 playing = true
                 notice = ""
-            } catch { notice = "Audio output unavailable. Try Listen again." }
+            } catch {
+                audioRetryAt = now + 2
+                notice = "Audio output unavailable. Trying again…"
+            }
         } else if !on && playing {
             stopTransmit()
             audio.stop()
@@ -201,6 +234,7 @@ import Observation
                 notice = mic == .open ? "Open mic unavailable on this route. Try Hold to talk." :
                     "Microphone unavailable. Check your input and try again."
                 mic = .off
+                onWant?(want)
             }
         }
     }
@@ -216,55 +250,7 @@ import Observation
         transmitting = false
         playing = false
         mic = .off
-        audio.stop()
-        wishChanged()                // Listen stays wanted: it starts again on the next Mac line
-    }
-}
-
-/// The Mac's fpv_voice.Sealer: b"bva1" direction counter(8) ChaCha20-Poly1305(opus).
-struct VoiceSealer {
-    static let talk: UInt8 = 0, listen: UInt8 = 1
-    private let key: SymmetricKey
-    private let sid: Data
-    private var sent: UInt64 = 0
-    private var last: UInt64 = 0
-    private var any = false
-
-    init(sessionKey: SymmetricKey, sid: String) {
-        key = SymmetricKey(data: Data(HMAC<SHA256>.authenticationCode(for: Data("BeniFPV-voice-v1".utf8),
-                                                                       using: sessionKey)))
-        self.sid = Data(sid.utf8)
-    }
-
-    private static func nonce(_ direction: UInt8, _ counter: UInt64) -> ChaChaPoly.Nonce {
-        var bytes = Data([0, 0, 0, direction])
-        withUnsafeBytes(of: counter.bigEndian) { bytes.append(contentsOf: $0) }
-        return try! ChaChaPoly.Nonce(data: bytes)
-    }
-
-    mutating func seal(_ opus: Data) -> Data? {
-        sent += 1
-        var head = Data("bva1".utf8)
-        head.append(Self.talk)
-        withUnsafeBytes(of: sent.bigEndian) { head.append(contentsOf: $0) }
-        let aad = Data("bva1".utf8) + sid + Data([Self.talk])
-        guard let box = try? ChaChaPoly.seal(opus, using: key, nonce: Self.nonce(Self.talk, sent),
-                                             authenticating: aad) else { return nil }
-        return head + box.ciphertext + box.tag
-    }
-
-    mutating func open(_ packet: Data) -> Data? {
-        let p = [UInt8](packet)
-        guard p.count >= 13 + 16, p[0...3] == [98, 118, 97, 49], p[4] == Self.listen else { return nil }
-        let counter = p[5...12].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-        guard !any || counter > last else { return nil }
-        let body = Data(p[13...])
-        let aad = Data("bva1".utf8) + sid + Data([Self.listen])
-        guard let box = try? ChaChaPoly.SealedBox(nonce: Self.nonce(Self.listen, counter),
-                                                  ciphertext: body.dropLast(16), tag: body.suffix(16)),
-              let opus = try? ChaChaPoly.open(box, using: key, authenticating: aad) else { return nil }
-        last = counter
-        any = true
-        return opus
+        audioRetryAt = now + 2                  // Listen stays wanted: the sound starts again then
+        onWant?(want)
     }
 }

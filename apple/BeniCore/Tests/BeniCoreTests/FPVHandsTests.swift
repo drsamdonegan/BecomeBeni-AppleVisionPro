@@ -28,7 +28,8 @@ final class FPVHandsTests: XCTestCase {
         feed(&h, 1.5, gapL: 0.01, gapR: 0.01, zL: -0.15, zR: 0.10)    // left pushed away, right back
         _ = h.tick(1.5, forward: forward)
         XCTAssertEqual(h.mm, [150, -100])
-        XCTAssertEqual(h.answer, ":t150:-100")
+        XCTAssertTrue(h.engaged)
+        XCTAssertEqual(h.mm, [150, -100])
     }
 
     func testContactHysteresisAndTheHundredMillisecondOff() {
@@ -81,7 +82,7 @@ final class FPVHandsTests: XCTestCase {
         XCTAssertEqual(drop.source, "contact")
         XCTAssertEqual(drop.gapMM, 80)
         XCTAssertFalse(h.engaged)
-        XCTAssertNil(h.answer)
+        XCTAssertFalse(h.engaged)
     }
 
     func testTheSystemPinchCountsOnlyNearAPinchWhenTracked() {

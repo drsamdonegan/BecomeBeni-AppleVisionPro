@@ -12,9 +12,7 @@ from bleak import BleakScanner
 from nebi.ble import (MdTsIdentityStore, NebiBleClient, NEBI_BLE_ALT_SERVICE_UUID,
                       NEBI_BLE_COMPANY_ID, NEBI_BLE_SERVICE_UUID)
 
-from .paired import load_pair
-
-HOME = Path.home() / ".config" / "beni-fpv"
+from .pairing import HOME, load_pair
 
 
 async def select_beni():

@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in BecomeBeni does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never paste pairing keys** (anything from `~/.config/beni-fpv/`, `identity_priv`, `pair_id` or `device_pub`), Wi-Fi passwords or device ids. Security problems go to SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start FPV\n2. Stand\n3. Begin\n4. ..."
+  - type: input
+    id: build
+    attributes:
+      label: BecomeBeni build number
+      description: At the top of each flight log (Settings), for example 42.
+    validations:
+      required: true
+  - type: input
+    id: visionos
+    attributes:
+      label: Vision Pro model and visionOS version
+      placeholder: "Vision Pro (M2), visionOS 26.2"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Beni firmware version
+      description: From the Mondo app's device settings.
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: How was the headset connected to Beni?
+      options: ["Beni's own Wi-Fi", "Shared home network", "Phone hotspot", "Other"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Flight log (optional)
+      description: Share from Settings. Check it first and remove anything personal.
+      render: text
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: Beni moved in a way I did not expect, or a stop did not work (please describe above)

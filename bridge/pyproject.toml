@@ -1,20 +1,12 @@
 [project]
 name = "benibridge"
-version = "0.1.0"
-description = "Mac bridge between a Beni robot link and the BeniFPV visionOS app"
+version = "0.2.0"
+description = "BecomeBeni Mac helpers: pair a Beni over Bluetooth and copy the pairing to the Vision Pro app"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["cryptography>=44,<49", "nebi-lib==0.2.0"]
 
 [project.optional-dependencies]
-bonjour = ["zeroconf>=0.130"]
-preview = ["av>=16,<19"]
-calibration = ["opencv-python-headless>=4.10,<5", "numpy>=1.26"]
-paired = ["cryptography>=44,<49", "nebi-lib==0.2.0"]
-pairing = ["nebi-lib==0.2.0"]
 dev = ["pytest>=8"]
-
-[project.scripts]
-benibridge = "benibridge.server:main"
 
 [build-system]
 requires = ["setuptools>=68"]

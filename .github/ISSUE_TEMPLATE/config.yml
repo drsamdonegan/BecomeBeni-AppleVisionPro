@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and show-and-tell
+    url: https://github.com/drsamdonegan/BecomeBeni-AppleVisionPro/discussions
+    about: Ask how to set things up, or share your flights.
+  - name: Security problem
+    url: https://github.com/drsamdonegan/BecomeBeni-AppleVisionPro/security/advisories/new
+    about: Report privately, not in a public issue.

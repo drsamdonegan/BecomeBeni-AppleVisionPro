@@ -9,7 +9,7 @@ import Foundation
 /// Port of AppCore in the pinned transport. Requests are only the ones the caller makes; this
 /// type never moves Beni by itself. `sendHeartbeat` is the drive path and is not used until the
 /// direct-mode drive stage.
-public final class BeniLinkSession {
+public final class BeniLinkSession: BeniRequests {
     public enum State: String { case sync, opening = "init", open, hello, confirm, ready, closed }
 
     public static let securityTopicApp = "app/security/session"
@@ -217,10 +217,17 @@ public final class BeniLinkSession {
         guard topic.contains("/cmd/") else { return }
         if let reply = try? Protobuf.parseMessage(plain) {
             responses[reply.seq] = (topic, plain)
+            if responses.count > 100, let oldest = responses.keys.min() { responses[oldest] = nil }
         }
     }
 
     // MARK: business
+
+    /// The reply to one request, once. Late replies nobody took are dropped, oldest first.
+    public func take(_ seq: UInt32) -> (topic: String, plain: [UInt8])? { responses.removeValue(forKey: seq) }
+
+    public func isWaiting(_ sn: UInt16) -> Bool { ucp.unacked.contains { $0.sn == sn } }
+    public var nextPacket: UInt16 { ucp.sndNxt }
 
     /// A sealed request. `topic` defaults to app<path>_req; some commands use another key.
     @discardableResult

@@ -36,29 +36,46 @@ final class VoiceAudio {
     }
 
     func receive(_ packet: Data) {
-        guard let player, let decoder, now >= resumeListening else { return }
-        guard engine?.isRunning == true || restartEngine() else { fail("Audio stopped. Start listening again."); return }
-        // Cap playback at six frames (~120 ms), irrespective of Wi-Fi or UI stalls.
-        guard scheduled < 6 else { return }
+        guard canPlay, let decoder else { return }
         do {
             let output = try decoder.decode(packet)
             decodeErrors = 0
-            let token = generation
-            scheduled += 1
-            player.scheduleBuffer(output, completionCallbackType: .dataRendered) { @Sendable [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.generation == token else { return }
-                    self.scheduled -= 1
-                }
-            }
-            // Absorb one frame of Wi-Fi jitter without holding a lone packet indefinitely.
-            if scheduled == 1 && !player.isPlaying {
-                let start = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.025)
-                player.play(at: AVAudioTime(hostTime: start))
-            }
+            schedule(output)
         } catch {
             decodeErrors += 1
             if decodeErrors >= 5 { fail("Couldn’t decode Beni’s microphone audio.") }
+        }
+    }
+
+    /// A frame that is already decoded (and cleaned), in the codec's own format.
+    func play(_ frame: AVAudioPCMBuffer) {
+        if canPlay { schedule(frame) }
+    }
+
+    /// Playback is capped at six frames (~120 ms), irrespective of Wi-Fi or UI stalls.
+    private var canPlay: Bool {
+        guard player != nil, now >= resumeListening else { return false }
+        guard engine?.isRunning == true || restartEngine() else {
+            fail("Audio stopped. Start listening again.")
+            return false
+        }
+        return scheduled < 6
+    }
+
+    private func schedule(_ output: AVAudioPCMBuffer) {
+        guard let player else { return }
+        let token = generation
+        scheduled += 1
+        player.scheduleBuffer(output, completionCallbackType: .dataRendered) { @Sendable [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                self.scheduled -= 1
+            }
+        }
+        // Absorb one frame of Wi-Fi jitter without holding a lone packet indefinitely.
+        if scheduled == 1 && !player.isPlaying {
+            let start = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.025)
+            player.play(at: AVAudioTime(hostTime: start))
         }
     }
 

@@ -1,30 +1,31 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import Metal
 import RealityKit
 
-/// Beni Nod's camera panel for Headset View. Fixed in the room where the head was at Begin,
+/// Beni's camera panel. Fixed in the room where the head was at Begin,
 /// straight ahead at 2 m, at the picture's true angular size, and pitched by the camera pitch
 /// Beni had when each picture was taken, so the scene stays still while Beni catches up.
 /// Two textures: a picture and its pitch go on the panel together, on the same scene tick.
-/// Beni Nod 7: the edges fade out over a soft border (an opacity mask), so the picture sits in
+/// The edges fade out over a soft border (an opacity mask), so the picture sits in
 /// the room instead of looking like a screen. Its true angular size is unchanged.
 @MainActor final class FPVPanel {
     let anchor = Entity()
     private let pivot = Entity()
     private let screen = ModelEntity()
-    private let decoder = DispatchQueue(label: "fpv.jpeg", qos: .userInitiated)
     private var queue: MTLCommandQueue?
     private var textures: [LowLevelTexture] = []
     private var models: [ModelComponent] = []
-    private var size = NodGeometry.panel(focal: 213.4)
+    private let size = NodGeometry.panel()
     private var slot = 0
     private var busy = false
-    private var ready: (slot: Int, frame: PanPicture)?
+    private var ready: (slot: Int, id: UInt32)?
+    private var pixels = (width: 384, height: 288)
+    private var cache: CVMetalTextureCache?
     private var lastShown: ContinuousClock.Instant?
     private var placed = false
-    private var lastUp = 0
-    private var lastYaw = 0
+    private var lastAim = (up: 0, yaw: 0)
     private var dimmed = false
     private var edge: TextureResource?
 
@@ -99,8 +100,8 @@ import RealityKit
         var descriptor = LowLevelTexture.Descriptor()
         descriptor.textureType = .type2D
         descriptor.pixelFormat = .bgra8Unorm_srgb
-        descriptor.width = PanJPEG.width
-        descriptor.height = PanJPEG.height
+        descriptor.width = pixels.width
+        descriptor.height = pixels.height
         descriptor.depth = 1
         descriptor.mipmapLevelCount = 1
         descriptor.textureUsage = [.shaderRead, .shaderWrite]
@@ -124,83 +125,66 @@ import RealityKit
         models = built
     }
 
-    func submit(_ frame: PanPicture) {
-        guard !busy else { return }
-        busy = true
-        decoder.async { [weak self] in
-            let pixels = PanJPEG.decode(frame.jpeg)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard let pixels, self.upload(frame, pixels: pixels) else {
-                    self.busy = false
-                    return
-                }
-            }
+    /// The texture size: Beni's own full picture.
+    private func fit(_ width: Int, _ height: Int) {
+        if pixels != (width, height) {
+            pixels = (width, height)
+            textures = []
+            models = []
         }
+        if textures.isEmpty { try? prepare() }
     }
 
-    private func upload(_ frame: PanPicture, pixels: Data) -> Bool {
-        if textures.isEmpty { try? prepare() }
+    /// A decoded picture, copied on the GPU at its full size.
+    func submit(id: UInt32, _ buffer: CVPixelBuffer) {
+        guard !busy, CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        guard width > 0, height > 0 else { return }
+        fit(width, height)
         let target = slot
-        guard frame.received.duration(to: .now) < .milliseconds(250), textures.count == 2,
-              let queue, let commands = queue.makeCommandBuffer(),
-              let staging = pixels.withUnsafeBytes({ buffer -> MTLBuffer? in
-                  guard let bytes = buffer.baseAddress else { return nil }
-                  return queue.device.makeBuffer(bytes: bytes, length: buffer.count, options: .storageModeShared)
-              }) else { return false }
+        guard textures.count == 2, let queue else { return }
+        if cache == nil { CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, queue.device, nil, &cache) }
+        guard let cache else { return }
+        var wrapped: CVMetalTexture?
+        CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, buffer, nil, .bgra8Unorm_srgb,
+                                                  width, height, 0, &wrapped)
+        guard let wrapped, let source = CVMetalTextureGetTexture(wrapped),
+              let commands = queue.makeCommandBuffer() else { return }
         let destination = textures[target].replace(using: commands)
-        guard let blit = commands.makeBlitCommandEncoder() else { return false }
-        blit.copy(from: staging, sourceOffset: 0, sourceBytesPerRow: PanJPEG.stride,
-                  sourceBytesPerImage: pixels.count,
-                  sourceSize: MTLSize(width: PanJPEG.width, height: PanJPEG.height, depth: 1),
-                  to: destination, destinationSlice: 0, destinationLevel: 0,
-                  destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        guard let blit = commands.makeBlitCommandEncoder() else { return }
+        blit.copy(from: source, to: destination)
         blit.endEncoding()
+        busy = true
         commands.addCompletedHandler { [weak self] result in
+            _ = wrapped                            // the picture stays alive until it is copied
             let copied = result.status == .completed
             Task { @MainActor in
                 guard let self else { return }
-                if copied { self.ready = (target, frame) } else { self.busy = false }
+                if copied { self.ready = (target, id) } else { self.busy = false }
             }
         }
         commands.commit()
-        return true
     }
 
     /// Every scene tick: put a finished picture and its camera pitch on the panel together.
     func update(_ link: FPVLink) {
         guard link.showingCamera, placed else { hide(); return }
-        if let focal = link.focal {
-            let wanted = NodGeometry.panel(focal: focal)
-            if wanted != size && !busy && ready == nil {
-                size = wanted
-                textures = []
-                models = []
-            }
-        }
         placeGauges()
-        if let (shownSlot, frame) = ready {
+        if let (shownSlot, id) = ready {
             ready = nil
             if shownSlot < models.count {
-                let tag = link.tag(for: frame.id)
-                let up = tag?.up ?? lastUp
-                let yaw = tag?.yaw ?? lastYaw
-                lastUp = up
-                lastYaw = yaw
+                if let aim = link.aim(of: id) { lastAim = aim }
                 screen.model = models[shownSlot]
-                // Headset View tags have no yaw (0): pitch only, as before.
-                pivot.orientation = NodGeometry.orientation(up: up, yaw: yaw)
+                pivot.orientation = NodGeometry.orientation(up: lastAim.up, yaw: lastAim.yaw)
                 anchor.isEnabled = true
                 lastShown = .now
-                link.noteShown(frame.id)
+                link.noteShown()
                 slot = 1 - shownSlot
             }
             busy = false
         }
-        // Plain Headset Nod sends no pictures or tags: then nothing is shown or said.
-        guard link.focal != nil else { return }
         let stale = lastShown.map { $0.duration(to: .now) > .seconds(1) } ?? true
-        let dim = stale || link.noticeRecent
+        let dim = stale
         if dim != dimmed {
             dimmed = dim
             screen.components.set(OpacityComponent(opacity: dim ? 0.3 : 1))

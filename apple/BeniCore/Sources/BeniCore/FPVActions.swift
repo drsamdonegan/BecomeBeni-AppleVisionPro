@@ -1,6 +1,6 @@
 import Observation
 
-/// Paired FPV uses signed pose challenges, separate from the SDK bridge's ActionCode.
+/// BecomeBeni's moves and horn, separate from the SDK bridge's ActionCode.
 public enum FPVAction: String, CaseIterable, Sendable {
     case jump, dance, forward, back, left, right, horn
 
@@ -17,8 +17,8 @@ public enum FPVAction: String, CaseIterable, Sendable {
     }
 }
 
-/// Owned by the headset link. Confirmation and submission have separate short deadlines.
-/// Only the next live challenge can carry a tap. A missing reply never causes a retry.
+/// Owned by the headset's link. Confirmation and submission have separate short deadlines.
+/// Only the next live pose can carry a tap. A missing reply never causes a retry.
 @Observable public final class FPVActions {
     public private(set) var open = false
     public private(set) var selected: FPVAction?
@@ -45,19 +45,18 @@ public enum FPVAction: String, CaseIterable, Sendable {
 
     public var hint: String {
         if !hasPicture { return "Waiting for live video and tracking…" }
-        if !available { return "Waiting for the Mac…" }
+        if !available { return "Waiting for Beni…" }
         switch status {
         case "ready": return busy ? "Waiting for Beni to recover…" : "Choose a move. Driving and head steering are paused."
         case "charging": return "Unplug Beni before moving."
         case "auto": return "Waiting for manual control…"
         case "video": return "Waiting for live video…"
-        case "calibrate": return "Run CALIBRATE on the Mac first."
         case "dance": return "Dancing…"
         case "cooldown": return "Waiting for Beni to recover…"
         case "steady": return "Waiting for Beni to steady…"
-        case "gear": return "Moves need Standard gear, not Sport."
+        case "gear": return "Waiting for Standard gear…"
         case "settle", "drive": return "Waiting for Beni to settle…"
-        default: return "Waiting for the Mac…"
+        default: return "Waiting for Beni's status…"
         }
     }
 
@@ -128,14 +127,21 @@ public enum FPVAction: String, CaseIterable, Sendable {
         if sent != nil && now >= replyBy {
             sent = nil
             waiting = false
-            notice("No reply from the Mac. Check Beni.", now)
+            notice("No reply. Check Beni.", now)
         }
         if !message.isEmpty && now >= clearBy { message = "" }
     }
 
-    /// A replacement for the normal pose fields. The panel has no drive axes, even while
+    /// What takes the place of an ordinary head pose.
+    public enum Answer: Equatable, Sendable {
+        case hold                           // Moves is open without pictures or tracking: send nothing
+        case menu                           // Moves is open: level, wheels at zero
+        case press(FPVAction)               // the one pose that carries a press
+    }
+
+    /// Nil for an ordinary pose. The panel has no drive axes, even while
     /// selecting a move. Lost video and stale status revoke confirmation immediately.
-    public func answer(index: UInt64, pose: String, now: Double) -> String? {
+    public func answer(index: UInt64, now: Double) -> Answer? {
         if let action = pending, now < expires, available, now - statusAt < 0.6,
            (action == .horn ? !open : open && status == "ready") {
             pending = nil
@@ -148,11 +154,11 @@ public enum FPVAction: String, CaseIterable, Sendable {
                 motionAfter = now + 3
                 busy = true
             }
-            return (action == .horn ? pose : "l0:0") + " " + action.rawValue
+            return .press(action)
         }
-        // Once video recovers, send neutral menu poses again even if the Mac's
-        // availability message expired during the interruption.
-        if open { return hasPicture ? "l0:0 moves" : "lhold" }
+        // Once video recovers, send neutral menu poses again even if the
+        // availability status expired during the interruption.
+        if open { return hasPicture ? .menu : .hold }
         return nil
     }
 

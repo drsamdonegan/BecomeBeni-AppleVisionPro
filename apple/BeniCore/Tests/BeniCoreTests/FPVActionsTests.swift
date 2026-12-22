@@ -2,8 +2,6 @@ import XCTest
 @testable import BeniCore
 
 final class FPVActionsTests: XCTestCase {
-    private let pose = "l-15:42"
-
     private func cockpit(open: Bool = true) -> FPVActions {
         let actions = FPVActions()
         actions.receive(["actions", "1", "drive"], now: 0)
@@ -21,10 +19,10 @@ final class FPVActionsTests: XCTestCase {
             let a = cockpit()
             XCTAssertTrue(a.ready)
             a.choose(action, now: 0.55)
-            XCTAssertEqual(a.answer(index: 21, pose: pose, now: 0.56), "l0:0 moves")
+            XCTAssertEqual(a.answer(index: 21, now: 0.56), .menu)
             a.confirm(now: 0.7)
-            XCTAssertEqual(a.answer(index: 22, pose: pose, now: 0.71), "l0:0 " + action.rawValue)
-            XCTAssertEqual(a.answer(index: 23, pose: pose, now: 0.72), "l0:0 moves")
+            XCTAssertEqual(a.answer(index: 22, now: 0.71), .press(action))
+            XCTAssertEqual(a.answer(index: 23, now: 0.72), .menu)
             a.receive(["action", "21", action.rawValue, "requested"], now: 0.73)
             XCTAssertTrue(a.waiting)
             a.receive(["action", "22", action.rawValue, "requested"], now: 0.74)
@@ -40,15 +38,15 @@ final class FPVActionsTests: XCTestCase {
         a.choose(.jump, now: 0.5)
         a.cancel()
         a.confirm(now: 0.6)
-        XCTAssertEqual(a.answer(index: 21, pose: pose, now: 0.61), "l0:0 moves")
+        XCTAssertEqual(a.answer(index: 21, now: 0.61), .menu)
         a.choose(.left, now: 0.65)
         a.receive(["actions", "40", "ready"], now: 4.7)
         a.confirm(now: 4.7)
-        XCTAssertEqual(a.answer(index: 41, pose: pose, now: 4.71), "l0:0 moves")
+        XCTAssertEqual(a.answer(index: 41, now: 4.71), .menu)
         a.choose(.right, now: 4.8)
         a.confirm(now: 4.9)
         a.tick(now: 5.1, live: true, picture: true, driving: false)
-        XCTAssertEqual(a.answer(index: 42, pose: pose, now: 5.11), "l0:0 moves")
+        XCTAssertEqual(a.answer(index: 42, now: 5.11), .menu)
     }
 
     func testLostVideoOrTrackingAndDriveCancelBeforeSending() {
@@ -57,10 +55,10 @@ final class FPVActionsTests: XCTestCase {
             a.choose(.back, now: 0.6)
             a.confirm(now: 0.7)
             a.tick(now: 0.71, live: live, picture: picture, driving: driving)
-            XCTAssertEqual(a.answer(index: 21, pose: pose, now: 0.72), "lhold")
+            XCTAssertEqual(a.answer(index: 21, now: 0.72), .hold)
             a.tick(now: 2, live: true, picture: true, driving: false)
             XCTAssertFalse(a.ready)
-            XCTAssertEqual(a.answer(index: 22, pose: pose, now: 2.01), "l0:0 moves")
+            XCTAssertEqual(a.answer(index: 22, now: 2.01), .menu)
             a.receive(["actions", "22", "ready"], now: 2.02)
             a.tick(now: 2.03, live: true, picture: true, driving: false)
             XCTAssertTrue(a.ready)
@@ -82,17 +80,17 @@ final class FPVActionsTests: XCTestCase {
         a.tick(now: 0.93, live: true, picture: true, driving: false)
         a.show()
         XCTAssertFalse(a.open)
-        XCTAssertNil(a.answer(index: 1, pose: pose, now: 0.94))
+        XCTAssertNil(a.answer(index: 1, now: 0.94))
     }
 
     func testHornKeepsLookAndDoesNotRetryAfterLostReply() {
         let a = cockpit(open: false)
         a.horn(now: 0.1)
-        XCTAssertEqual(a.answer(index: 2, pose: pose, now: 0.11), pose + " horn")
+        XCTAssertEqual(a.answer(index: 2, now: 0.11), .press(.horn))
         a.horn(now: 0.2)
-        XCTAssertNil(a.answer(index: 3, pose: pose, now: 0.21))
+        XCTAssertNil(a.answer(index: 3, now: 0.21))
         a.tick(now: 1.2, live: true, picture: true, driving: false)
         XCTAssertTrue(a.message.contains("No reply"))
-        XCTAssertNil(a.answer(index: 4, pose: pose, now: 1.21))
+        XCTAssertNil(a.answer(index: 4, now: 1.21))
     }
 }

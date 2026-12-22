@@ -18,6 +18,8 @@ public struct BeniStatus: Equatable {
     public var sportMode: UInt32?        // 1 Soft, 2 Standard, 3 Sport; 0 unset
     public var bodyFlags: UInt32?
     public var obstacleCm: UInt32?
+    public var tripMetres: Double?       // distance counters
+    public var sessionMetres: Double?
     // SchedulerStatusData
     public var mode: UInt32?
     public var subMode: UInt32?
@@ -25,6 +27,7 @@ public struct BeniStatus: Equatable {
     public var paused: UInt32?
     public var egoActive: UInt32?
     public var avoidanceFlags: UInt32?
+    public var manualSteering: UInt32?   // byte 0 of the 14-byte Manual state: 0 separate steering
     // PmuOsdStatusData
     public var battery: UInt32?
     public var powerBits: UInt32?
@@ -50,9 +53,14 @@ public struct BeniStatus: Equatable {
             robotState = u(1); velocity = s(2); obstacleCm = u(4).flatMap { $0 < 65535 ? $0 : nil }
             pitchTenths = s(5); gimbalTenths = s(6); rollTenths = s(7); height = u(8); sportMode = u(9)
             bodyFlags = u(10)
+            func metres(_ tag: Int) -> Double? {
+                d[tag]?.float.map(Double.init).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+            }
+            tripMetres = metres(3); sessionMetres = metres(11)
             robotAt = now
         case Self.modeTopic:
             mode = u(1); subMode = u(2); locked = u(4); paused = u(5); egoActive = u(8); avoidanceFlags = u(9)
+            manualSteering = Self.steering(d[7]?.data)
             modeAt = now
         default:
             battery = u(1); powerBits = u(2); powerFlags = u(3)
@@ -61,6 +69,15 @@ public struct BeniStatus: Equatable {
         return true
     }
 
+    /// Port of feedback.manual_steering: nil unless every byte is one Mondo documents.
+    static func steering(_ state: [UInt8]?) -> UInt32? {
+        guard let state, state.count == 14, state[0] <= 1, state[1] <= 1, state[2] <= 1, state[3] <= 2,
+              state[4] & 0x78 == 0, state[5...].allSatisfy({ $0 == 0 }) else { return nil }
+        return UInt32(state[0])
+    }
+
+    /// Folded and locked, as Beni sits.
+    public var isFolded: Bool { robotState == 0 && locked == 1 }
     public var isStanding: Bool { robotState == Self.standing }
 
     /// One line for the headset panel and the run log.

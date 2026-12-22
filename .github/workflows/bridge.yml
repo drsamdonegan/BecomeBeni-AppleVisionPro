@@ -1,4 +1,4 @@
-name: Mac bridge tests
+name: Mac helper tests
 
 on:
   push:
@@ -12,16 +12,13 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install
-        run: |
-          command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          python -m pip install -e 'bridge[bonjour,dev,preview,paired,pairing,calibration]'
-          python -m benibridge.paired_runtime
+        run: python -m pip install -e 'bridge[dev]'
       - name: Test
         run: python -m pytest -q bridge/tests

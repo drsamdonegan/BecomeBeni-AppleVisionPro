@@ -529,6 +529,9 @@ public enum Protobuf {
 
     public static func key(_ tag: Int, _ wire: Int) -> [UInt8] { zint(UInt64(tag << 3 | wire)) }
     public static func u32(_ tag: Int, _ v: UInt64) -> [UInt8] { key(tag, 0) + zint(v) }
+    public static func f32(_ tag: Int, _ v: Float) -> [UInt8] {
+        key(tag, 5) + (0..<4).map { UInt8(truncatingIfNeeded: v.bitPattern >> (8 * UInt32($0))) }
+    }
     public static func bytes(_ tag: Int, _ b: [UInt8]) -> [UInt8] { key(tag, 2) + zint(UInt64(b.count)) + b }
 
     public static func decode(_ b: [UInt8]) throws -> [Int: [Value]] {

@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an idea for BecomeBeni
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like BecomeBeni to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? What problem does it solve?
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety impact
+      description: Could this make Beni move unexpectedly, faster, or without the wearer's control? How would it stay safe?
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup (optional)
+      placeholder: "visionOS version, Beni firmware, BecomeBeni build"
+  - type: markdown
+    attributes:
+      value: "Please don't paste pairing keys, Wi-Fi passwords or device ids."

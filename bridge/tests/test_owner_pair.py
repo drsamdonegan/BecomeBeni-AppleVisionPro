@@ -42,3 +42,16 @@ def test_declined_handshake_does_not_store_pairing(tmp_path):
         asyncio.run(authorize(client, "simulated", Mock(), tmp_path))
     assert not list(tmp_path.iterdir())
     client.close.assert_awaited_once()
+
+
+def test_load_pair_refuses_a_file_others_can_read(tmp_path):
+    import json
+    import os
+    from benibridge.pairing import load_pair
+    path = tmp_path / "pair.json"
+    path.write_text(json.dumps({"identity_priv": "11" * 32, "pair_id": "22" * 16, "device_pub": "33" * 32}))
+    os.chmod(path, 0o644)
+    with pytest.raises(ValueError):
+        load_pair(path)
+    os.chmod(path, 0o600)
+    assert len(load_pair(path)[1]) == 16
