@@ -160,7 +160,7 @@ final class BeniPilotTests: XCTestCase {
             if let bytes = pilot.tick(now, pictureAt: now, held: held) {
                 sent += 1
                 XCTAssertEqual(bytes.count, 8)
-                XCTAssertEqual(bytes[6] & 0xFC, 0, "jump, flip and the posture trigger (bits 50-55) stay zero")
+                XCTAssertEqual(bytes[6] & 0xFC, 0, "jump, flip and the sport gear (bits 50-55) stay zero")
                 XCTAssertEqual(bytes[7] & 0x04, 0, "emergency stop (bit 58) stays zero")
             }
         }
@@ -169,6 +169,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testNothingIsSentUntilBeginAndThenFiftyWordsASecond() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         var r = run(&pilot, from: 0, seconds: 5)
         XCTAssertEqual(r.sent, 0)
         XCTAssertEqual(pilot.state, .looking)
@@ -181,6 +182,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testAPinchHeldFromBeforeNeverDrivesUntilTheHandsLetGo() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var r = run(&pilot, from: 0, seconds: 7, push: (250, 250))
         XCTAssertEqual(pilot.state, .running)
@@ -195,6 +197,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testWheelsStopWhenTheHeadsetGoesQuietOrPacketsAreMissing() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var r = run(&pilot, from: 0, seconds: 6)
         r = run(&pilot, from: r.end, seconds: 1, push: (250, 250))
@@ -209,6 +212,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testAFoldedBeniWaitsForStandAndAFinishedRunGoesQuiet() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var r = run(&pilot, from: 0, seconds: 5, status: { self.good($0, state: 0, locked: 1) })
         XCTAssertEqual(r.sent, 0)
@@ -224,6 +228,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testAFaultPausesAndTheRunComesBackByItself() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var r = run(&pilot, from: 0, seconds: 6)
         r = run(&pilot, from: r.end, seconds: 0.5, push: (250, 250), status: {
@@ -243,6 +248,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testThePictureIsPlacedAgainstBenisLevelPose() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var r = run(&pilot, from: 0, seconds: 6, status: { var s = self.good($0); s.pitchTenths = -10; return s })
         XCTAssertEqual(pilot.camera(at: r.end).up, 0)
@@ -252,6 +258,7 @@ final class BeniPilotTests: XCTestCase {
 
     func testWithoutAGoodPictureTheHeadPanDoesNotRunAway() {
         var pilot = BeniPilot()
+        pilot.fast = false                      // Fast: BeniSportTests
         pilot.begin()
         var now = 0.0
         for i in 0..<1200 {                                    // the head looks 4 degrees right, in the dark

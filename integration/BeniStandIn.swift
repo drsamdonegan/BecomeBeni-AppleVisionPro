@@ -203,7 +203,7 @@ final class BeniStandIn: @unchecked Sendable {
         }
         if step % 20 == 0 {
             let u = Protobuf.u32
-            publish(BeniStatus.modeTopic, u(1, 1) + u(2, 0) + u(4, 0) + u(5, 0) + Protobuf.bytes(7, [UInt8](repeating: 0, count: 14)) + u(8, 0) + u(9, 0))
+            publish(BeniStatus.modeTopic, u(1, 1) + u(2, 0) + u(4, 0) + u(5, 0) + Protobuf.bytes(7, [0, 0, 0, UInt8((words.last?.value ?? 0) >> 54 & 3)] + [UInt8](repeating: 0, count: 10)) + u(8, 0) + u(9, 0))
         }
         if step % 50 == 0 {
             let u = Protobuf.u32

@@ -110,7 +110,7 @@ private struct FPVMenu: View {
             }
             DisclosureGroup("Settings") {
                 @Bindable var s = setup
-                Stepper("Full speed at \(setup.travel) cm of push", value: $s.travel, in: 5...60, step: 5)
+                Stepper("Full reach \(setup.travel) cm (Fast is at top speed by \(Int(Double(setup.travel)*BeniSport.fullAt)) cm)", value: $s.travel, in: 5...60, step: 5)
                 Stepper(String(format: "Speed curve %.1f (higher: gentler start)", Double(setup.curve)/10),
                         value: $s.curve, in: 10...40, step: 5)
                 Picker("Room around the picture", selection: $s.dim) {
@@ -254,7 +254,7 @@ private struct VoiceBar: View {
 /// Throttle and turn as the control loop makes them (BeniDrive): the hands mixed, then the curve
 /// on each axis, so the owner sees how far full is.
 enum DriveMix {
-    static func axes(_ left: Int, _ right: Int, travel: Int, curve: Double) -> (throttle: Double, turn: Double) {
+    static func axes(_ left: Int, _ right: Int, travel: Int, curve: Double, fast: Bool) -> (throttle: Double, turn: Double) {
         let dead = 8.0
         func cut(_ v: Int) -> Double { let a = max(0, abs(Double(v)) - dead); return v < 0 ? -a : a }
         let l = cut(left), r = cut(right)
@@ -263,7 +263,7 @@ enum DriveMix {
         if abs(x) < 0.10*abs(y) { x = 0 }
         let span = max(1, Double(travel) - dead)
         func shaped(_ v: Double) -> Double { v == 0 ? 0 : (v < 0 ? -1 : 1)*pow(min(1, abs(v)/span), curve) }
-        return (shaped(y), shaped(x))
+        return (fast && y > 0 ? BeniSport.share(y/span, curve: curve) : shaped(y), shaped(x))
     }
 }
 
@@ -272,10 +272,11 @@ private struct AxisReadout: View {
     let right: Int
     let travel: Int
     let curve: Double
+    let fast: Bool
     let driving: Bool
 
     var body: some View {
-        let a = DriveMix.axes(left, right, travel: travel, curve: curve)
+        let a = DriveMix.axes(left, right, travel: travel, curve: curve, fast: fast)
         VStack(alignment: .leading, spacing: 4) {
             bar("SPEED", a.throttle, a.throttle >= 0 ? "FWD" : "BACK")
             bar("TURN", a.turn, a.turn >= 0 ? "RIGHT" : "LEFT")
@@ -401,7 +402,7 @@ private struct FPVControlsBody: View {
                        "Pinch both hands and push to drive. Release for moves.")
                     .font(.callout.bold()).foregroundStyle(link.driving ? Brand.accent : .white)
                 HStack(spacing: 6) {
-                    Text("Gear").font(.caption).foregroundStyle(.secondary)
+                    Text("Avoid obstacles").font(.caption).foregroundStyle(.secondary)
                     ForEach(FPVLink.gearNames.indices, id: \.self) { g in
                         Button(FPVLink.gearNames[g]) { press("gear") { link.askGear(g) } }
                             .buttonStyle(.bordered).tint(link.gear == g ? Brand.accent : .gray)
@@ -577,7 +578,8 @@ private struct FPVTrial: View {
                     HandGauge(mm: link.hands.mm[0], held: link.hands.hand(.left).held, driving: link.driving,
                               name: "LEFT", full: setup.travel*10)
                     AxisReadout(left: link.hands.mm[0], right: link.hands.mm[1], travel: setup.travel*10,
-                                curve: Double(setup.curve)/10, driving: link.driving)
+                                curve: Double(setup.curve)/10, fast: link.fast && link.fastOff.isEmpty,
+                                driving: link.driving)
                 }
             }
             Attachment(id: "gauge-right") {
@@ -781,8 +783,8 @@ private struct NoiseRow: View {
     }
 }
 
-/// Top speed: Normal drives in the chosen gear; Fast drives forward pushes in Sport, with the extra
-/// speed only at the end of the push (backward unchanged).
+/// Top speed: Normal stays in Beni's slow gear; Fast drives forward pushes in its sport gear, full at
+/// 80% of the reach (backward unchanged).
 private struct SpeedRow: View {
     let link: FPVLink
     let press: (String, () -> Void) -> Void
@@ -798,9 +800,16 @@ private struct SpeedRow: View {
                 }
             }
             if link.fast && !link.fastOff.isEmpty {
-                Text(link.fastOff == "no_faster" ? "Fast is off this run: Beni measured no faster in Sport."
+                Text(link.fastOff == "refused" ? "Fast is off: Beni did not switch to its sport gear."
                                                  : "Fast is off this run: Beni tipped while in Sport.")
                     .font(.caption).foregroundStyle(.yellow)
+            }
+            if link.fast, let limit = link.topSpeed, limit < Double(BeniTopSpeed.ceiling) {
+                HStack(spacing: 6) {
+                    Text(String(format: "Beni's own limit: %.1f m/s", limit)).font(.caption).foregroundStyle(.secondary)
+                    Button("Raise to 8") { press("raise") { link.raiseTopSpeed() } }
+                        .buttonStyle(.bordered).disabled(link.driving)
+                }
             }
         }
     }

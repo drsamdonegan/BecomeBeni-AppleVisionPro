@@ -42,7 +42,7 @@ import UIKit
         var c = BeniDirectEngine.Choices()
         let d = UserDefaults.standard
         c.fast = d.object(forKey: "beniFast") as? Bool ?? true
-        if let data = d.data(forKey: "beniSpeeds"), let s = try? JSONDecoder().decode(BeniSpeedStore.self, from: data) {
+        if let data = d.data(forKey: "beniSpeeds2"), let s = try? JSONDecoder().decode(BeniSpeedStore.self, from: data) {
             c.speeds = s
         }
         return c
@@ -121,6 +121,7 @@ import UIKit
     func pose(at: Double, pitchTenths: Int, yawTenths: Int, push: (left: Int, right: Int)?, ask: BeniMoves.Ask?) {
         engine?.pose(at: at, pitchTenths: pitchTenths, yawTenths: yawTenths, push: push, ask: ask)
     }
+    func raiseTopSpeed() { engine?.raiseTopSpeed() }
     func setFast(_ on: Bool) {
         choices.fast = on
         UserDefaults.standard.set(on, forKey: "beniFast")

@@ -127,8 +127,9 @@ import Foundation
         ask = nil
         c.gear = 0
         engine.choose(c)
-        say(await run(5) { seen.now.gear == 0 }, "Soft gear")
-        say(words(since: 0).allSatisfy { $0.value & (3 << 54 | 1 << 58 | 1 << 62) == 0 }, "bits 54, 55, 58 and 62 never set")
+        say(await run(5) { seen.now.gear == 0 }, "Obstacle avoidance off")
+        say(words(since: 0).allSatisfy { $0.value & (1 << 54 | 1 << 58 | 1 << 62) == 0 }, "the gear is 0 or 2, bits 58 and 62 never set")
+        say(words(since: 0).contains { $0.value >> 54 & 3 == 2 && wheels($0.value)[0] > 0 }, "a push drives in Beni's sport gear")
         let gaps = zip(words(since: 0), words(since: 0).dropFirst()).map { $1.at - $0.at }.sorted()
         print(String(format: "     heartbeat gap median %.1f ms, longest %.1f ms", gaps[gaps.count / 2] * 1000, gaps.last! * 1000))
 

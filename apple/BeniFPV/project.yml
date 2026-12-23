@@ -30,7 +30,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).becomebeni
         PRODUCT_NAME: BecomeBeni
         MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "42"
+        CURRENT_PROJECT_VERSION: "43"
         ENABLE_DEBUG_DYLIB: NO
         CODE_SIGN_STYLE: Automatic
     info:
