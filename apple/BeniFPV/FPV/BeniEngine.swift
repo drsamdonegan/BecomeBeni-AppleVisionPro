@@ -78,6 +78,7 @@ final class BeniDirectEngine: @unchecked Sendable {
         var words = 0
         var gear = BeniWord.standard
         var fastOff = ""
+        var topSpeed: Double?                    // Beni's own setting, m/s, once read
         var lookPaused = false
         // the voice link
         var voice = BeniVoice.State.off
@@ -189,6 +190,7 @@ final class BeniDirectEngine: @unchecked Sendable {
     func halt() { queue.async { self.pilot.finish(self.now) } }
     func stand() { queue.async { if self.snap.ready { self.pilot.stand(self.now) } } }
     func sit() { queue.async { if self.snap.ready { self.pilot.sit(self.now) } } }
+    func raiseTopSpeed() { queue.async { self.topSpeed.raise() } }
     func letGo() { queue.async { self.pilot.letGo() } }
     /// Settings, gear, top speed and voice. The measured speeds are the engine's own by now.
     func choose(_ c: Choices) { queue.async { self.take(c) } }
@@ -448,6 +450,7 @@ final class BeniDirectEngine: @unchecked Sendable {
             lastSecond = t
             log("\(snap.state.rawValue) · \(snap.status.summary) · wheels \(snap.wheels.x) \(snap.wheels.y)"
                 + "\(snap.hold.isEmpty ? "" : " (\(snap.hold))") · gear \(pilot.follow?.gear ?? snap.gear)"
+                + " (Beni \(snap.status.speedGear.map(String.init) ?? "?"), avoidance \(snap.status.avoidanceFlags.map(String.init) ?? "?"))"
                 + " · \(Int(snap.picturesPerSecond)) pictures/s, \(snap.decoded) shown · words \(snap.words)"
                 + " · voice \(voice.state.rawValue) heard \(voice.heard) said \(voice.played) late \(voice.droppedOld)"
                 + " · SD \(state.rawValue)")
@@ -463,6 +466,7 @@ final class BeniDirectEngine: @unchecked Sendable {
         snap.words = pilot.wordsSent
         snap.gear = pilot.baseGear
         snap.fastOff = pilot.fastOff
+        snap.topSpeed = topSpeed.cap
         snap.lookPaused = pilot.lookPaused(now)
         snap.voice = voice.state
         snap.voiceDetail = voice.detail

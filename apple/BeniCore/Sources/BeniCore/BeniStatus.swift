@@ -28,6 +28,7 @@ public struct BeniStatus: Equatable {
     public var egoActive: UInt32?
     public var avoidanceFlags: UInt32?
     public var manualSteering: UInt32?   // byte 0 of the 14-byte Manual state: 0 separate steering
+    public var speedGear: UInt32?        // byte 3: the gear Beni is in, 0 slow, 1 normal, 2 sport
     // PmuOsdStatusData
     public var battery: UInt32?
     public var powerBits: UInt32?
@@ -61,6 +62,7 @@ public struct BeniStatus: Equatable {
         case Self.modeTopic:
             mode = u(1); subMode = u(2); locked = u(4); paused = u(5); egoActive = u(8); avoidanceFlags = u(9)
             manualSteering = Self.steering(d[7]?.data)
+            speedGear = manualSteering == nil ? nil : d[7]?.data.map { UInt32($0[3]) }
             modeAt = now
         default:
             battery = u(1); powerBits = u(2); powerFlags = u(3)

@@ -46,12 +46,15 @@ import simd
     /// Counts Stops, so the immersive view can take its picture down.
     private(set) var runsEnded = 0
 
-    static let gearNames = ["Soft", "Standard"]
-    private(set) var gear = BeniWord.standard               // the gear Beni drives in
+    /// Obstacle avoidance, by `BeniWord.soft` and `.standard`.
+    static let gearNames = ["Off", "On"]
+    private(set) var gear = BeniWord.standard
     var askedGear: Int { beni.choices.gear }
     var fast: Bool { beni.choices.fast }
-    /// Why Fast gives nothing this run: "no_faster" or "fault". Empty: Fast works.
+    /// Why Fast gives nothing this run: "refused" or "fault". Empty: Fast works.
     private(set) var fastOff = ""
+    /// Beni's own top-speed setting in m/s, once read.
+    private(set) var topSpeed: Double?
     private(set) var lookPaused = false
     private(set) var battery: Int?
 
@@ -203,6 +206,7 @@ import simd
         set(\.following, snap.state == .running)
         set(\.gear, snap.gear)
         set(\.fastOff, snap.fastOff)
+        set(\.topSpeed, snap.topSpeed)
         set(\.lookPaused, snap.lookPaused)
         set(\.battery, snap.status.battery.map(Int.init))
         let on = snap.ready && following
@@ -276,17 +280,23 @@ import simd
         beni.record(start: command.hasSuffix("start"))
     }
 
-    /// Soft or Standard. It changes only with the wheels at zero.
+    /// Obstacle avoidance off or on. It changes only with the wheels at zero.
     func askGear(_ g: Int) {
         guard Self.gearNames.indices.contains(g), !driving, !finished else { return }
         beni.choices.gear = g
-        note("gear \(Self.gearNames[g])")
+        note("avoid obstacles \(Self.gearNames[g])")
     }
 
     func askFast(_ on: Bool) {
         guard !driving, on != fast else { return }
         beni.setFast(on)
         note("top speed \(on ? "fast" : "normal")")
+    }
+
+    func raiseTopSpeed() {
+        guard !driving else { return }
+        beni.raiseTopSpeed()
+        note("raise Beni's top speed setting")
     }
 
     func openMoves() {

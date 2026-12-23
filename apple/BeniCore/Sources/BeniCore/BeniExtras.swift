@@ -198,13 +198,14 @@ public final class BeniRecorder {
     }
 }
 
-/// Beni's own top-speed setting, raised to the documented maximum for Fast: read it, and if it
-/// is under 2.0 m/s, the only documented value, set 2.0 once while Beni is at rest and read it back.
-/// A failure, refusal or silence changes nothing more.
+/// Beni's own top-speed setting, 0 to 8 m/s in Mondo's SDK guide (4.1.2). Read once a run. Raised to
+/// 8 only when the person asks: Beni keeps it, in every app. Set at rest, once, and read back. A
+/// failure, refusal or silence changes nothing more.
 public struct BeniTopSpeed {
-    static let ceiling: Float = 2.0, timeout = 2.0
+    public static let ceiling: Float = 8.0
+    static let timeout = 2.0
     static let query = "/cmd/parameter/query", update = "/cmd/parameter/update"
-    static let names: [(id: UInt64, name: String)] = [(1, "max_speed"), (2, "max_yaw_rate")]
+    static let names: [(id: UInt64, name: String)] = [(1, "max_speed"), (2, "max_yaw_rate"), (3, "acceleration")]
 
     enum Stage { case query, decide, set, verify, readback, done }
     private(set) var stage = Stage.query
@@ -222,8 +223,21 @@ public struct BeniTopSpeed {
         return lines
     }
 
-    static func queryData(_ id: UInt64) -> [UInt8] { Protobuf.u32(1, 1) + Protobuf.u32(2, id) }
-    static var updateData: [UInt8] { queryData(1) + Protobuf.f32(3, ceiling) }
+    // With the guide's two reserved bytes. Beni never answered the queries that left them out.
+    static func queryData(_ id: UInt64) -> [UInt8] {
+        Protobuf.u32(1, 1) + Protobuf.u32(2, id) + Protobuf.bytes(3, [0, 0])
+    }
+    static var updateData: [UInt8] {
+        Protobuf.u32(1, 1) + Protobuf.u32(2, 1) + Protobuf.f32(3, ceiling) + Protobuf.bytes(4, [0, 0])
+    }
+
+    /// The person asked for Beni's maximum: set it at the next rest.
+    public mutating func raise() {
+        guard stage == .done, let cap, Float(cap) < Self.ceiling else { return }
+        before = Float(cap)
+        setCode = nil
+        stage = .set
+    }
 
     private mutating func finish(_ why: String) {
         stage = .done
@@ -258,8 +272,7 @@ public struct BeniTopSpeed {
             before = read
             cap = read.map(Double.init)
             guard let before else { return finish("max_speed unreadable, nothing set") }
-            if before >= Self.ceiling { return finish("already \(before) m/s, nothing set") }
-            stage = .set
+            finish("\(before) m/s")
         case .set where atRest:
             stage = .verify
             send(Self.update, 1, Self.updateData, now, link)

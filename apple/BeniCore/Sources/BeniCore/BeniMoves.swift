@@ -210,15 +210,16 @@ extension BeniFollow {
 
     /// The word while the Moves panel or a move owns Beni: wheels at zero, head look ignored. The
     /// hands must let go and pinch again before they drive.
-    mutating func park(_ now: Double) {
+    mutating func park(_ now: Double, rolling: Bool) {
         armed = false
         hands = nil
         drive.zero(now)
         wheels = (0, 0)
         hold = moves.active == nil ? "moves" : "move running"
         if zeroSince == nil { zeroSince = now }
-        if gear == BeniWord.sport, baseGear != BeniWord.sport, let zeroSince, now - zeroSince >= Self.gearZero {
-            gear = baseGear                               // back to Standard before any move
+        if case .asking = sportCheck { sportCheck = .unknown }        // ask again after the move
+        if gear == BeniWord.sport, baseGear != BeniWord.sport, let zeroSince, now - zeroSince >= Self.gearZero, !rolling {
+            gear = baseGear                               // out of Sport before any move
         }
         let want = moves.offsets(now), delta = want.tilt - tilt
         if delta != 0, moved.map({ now - $0 >= Self.period - 1e-9 }) ?? true || moves.active?.stunt != nil {

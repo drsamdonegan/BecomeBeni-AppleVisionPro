@@ -9,13 +9,18 @@ import Foundation
 // Moves are in BeniMoves.swift (fpv_actions), the Fast top speed in BeniSpeed.swift (fpv_speed) and
 // turning Beni's body from the head in BeniTurn.swift.
 
-/// The only words this headset can send. Bits 54-55 (the posture trigger), 58 (emergency stop) and
-/// 62 are always zero. Jump and flip bits exist only in `stunt`, on a level word with the wheels
-/// centred.
+/// The only words this headset can send. Bits 58 (emergency stop) and 62 are always zero. Jump and
+/// flip bits exist only in `stunt`, on a level word with the wheels centred.
+///
+/// Mondo's protocol reference puts the speed gear in bits 54-55 and obstacle avoidance in 56-57
+/// (0 off, 1 avoid, 2 jump by itself). nebi-lib names them a posture trigger and the speed gear, and
+/// this app followed it before version 0.3.0: "Sport" went out as 2 in bits 56-57 and Beni stayed at
+/// about 1 m/s. Bits 54-55 now hold 0 or Sport's 2, and Sport drives only after Beni reports it.
 public enum BeniWord {
     public static let centre = 31          // tilt channel centre
     public static let level = 4            // tilt counts above centre that read level
     public static let driveFull = 1000, panFull = 60
+    /// The everyday words: Beni's slow gear, with obstacle avoidance off or on. And Sport.
     public static let soft = 0, standard = 1, sport = 2
 
     private static func field(_ value: Int, _ shift: UInt64) -> UInt64 { UInt64(value) << shift }
@@ -23,14 +28,15 @@ public enum BeniWord {
 
     /// Standing, with these offsets from centre (clamped to each channel's range).
     public static func standing(tilt: Int, throttle: Int = 0, turn: Int = 0, pan: Int = 0,
-                                gear: Int = standard) -> UInt64 {
+                                gear: Int = standard, avoid: Int = standard) -> UInt64 {
         var word = field(1000 + clamp(throttle, driveFull), 0)
         word |= field(1000 + clamp(turn, driveFull), 11)
         word |= field(1000 + clamp(pan, panFull), 22)
         word |= field(centre + clamp(tilt, centre), 33)
         word |= field(31, 39)              // roll centred
         word |= field(16, 45)              // the app's default height
-        word |= field(max(soft, min(sport, gear)), 56)
+        if gear == sport { word |= field(2, 54) }
+        word |= field(max(soft, min(standard, gear == sport ? avoid : gear)), 56)
         return word
     }
 
@@ -58,6 +64,9 @@ func median(_ values: [Double]) -> Double {
 public struct BeniWatch {
     public static let pitchLimit = 250.0, rollLimit = 80.0      // tenths of a degree
     public static let takeoverGrace = 2.0
+    /// Pulling away and braking at Beni's 3.5 to 5 m/s2 leans it 20 to 27 degrees.
+    static let sportPitchLimit = 400.0
+    var inSport = false
     static let keep = 12.0
 
     public private(set) var status = BeniStatus()
@@ -101,7 +110,7 @@ public struct BeniWatch {
               s.velocity != nil else { return "Body attitude or speed unavailable" }
         if let stuntUntil, now < stuntUntil { return nil }
         let level = baseline ?? (0, roll)
-        if let takeover, now - takeover >= Self.takeoverGrace, abs(pitch - level.pitch) > Self.pitchLimit {
+        if let takeover, now - takeover >= Self.takeoverGrace, abs(pitch - level.pitch) > (inSport ? Self.sportPitchLimit : Self.pitchLimit) {
             return "Pitch beyond the limit"
         }
         if abs(roll - level.roll) > Self.rollLimit { return "Roll changed" }
@@ -150,8 +159,8 @@ public struct BeniDrive {
 
     public var travelMM = 250.0
     public var curve = 2.0
-    /// Set while the gear in use is Sport: forward pushes then follow this map.
-    var map: BeniSpeedMap?
+    /// Set while the gear in use is Sport: forward pushes then follow `BeniSport`.
+    var sport = false
     public private(set) var out = (throttle: 0, turn: 0)
     private var last: Double?
 
@@ -183,9 +192,12 @@ public struct BeniDrive {
     func want(_ left: Int, _ right: Int) -> (Int, Int) {
         let a = Self.mix(Double(left), Double(right), travel: travelMM, curve: curve)
         let start = a.throttle > 0 ? Self.forwardStart : Self.backStart
-        let forward = map.flatMap { m in a.throttle > 0 ? m.counts(pow(a.throttle, 1 / curve)) : nil }
-        return (forward ?? Self.counts(a.throttle, full: BeniWord.driveFull, start: start),
-                Self.counts(a.turn, full: BeniWord.driveFull, start: Self.turnStart))
+        let turn = Self.counts(a.turn, full: BeniWord.driveFull, start: Self.turnStart)
+        if sport && a.throttle > 0 {
+            let forward = BeniSport.counts(pow(a.throttle, 1 / curve), curve: curve)
+            return (forward, BeniSport.turn(turn, at: forward))
+        }
+        return (Self.counts(a.throttle, full: BeniWord.driveFull, start: start), turn)
     }
 
     public mutating func zero(_ now: Double) {
@@ -193,12 +205,12 @@ public struct BeniDrive {
         last = now
     }
 
-    /// This heartbeat's wheels. More speed comes over 0.3 s, less at once, a reversal through zero.
+    /// This heartbeat's wheels. More speed comes over 0.3 s (0.8 s in Sport), less at once, a reversal through zero.
     public mutating func step(_ now: Double, left: Int, right: Int) -> (throttle: Int, turn: Int) {
         let wanted = want(left, right)
         let dt = last.map { max(0, min(0.05, now - $0)) } ?? 0.02
         last = now
-        let rise = max(1, Int((Double(BeniWord.driveFull) * dt / Self.riseSeconds).rounded(.toNearestOrEven)))
+        let rise = max(1, Int((Double(BeniWord.driveFull) * dt / (sport ? BeniSport.riseSeconds : Self.riseSeconds)).rounded(.toNearestOrEven)))
         func next(_ w: Int, _ o: Int) -> Int {
             if o != 0 && w != 0 && (w > 0) != (o > 0) { return 0 }
             if w == 0 || abs(w) <= abs(o) { return w }
@@ -295,9 +307,9 @@ public struct BeniFollow {
     /// The gear in the words, and the one chosen (a forward push in Fast drives in Sport).
     public internal(set) var gear = BeniWord.standard
     var baseGear = BeniWord.standard
-    /// Forward pushes in Sport, along `sportMap`.
+    /// Forward pushes in Sport, once Beni has reported that gear.
     var fast = false
-    var sportMap = BeniSpeedMap()
+    var sportCheck = BeniSport.Check.unknown
     /// The gear when a fault ended this follow.
     private(set) var stoppedInSport = false
     var moves = BeniMoves()
@@ -471,8 +483,8 @@ public struct BeniFollow {
         updateMoves(now, &watch, pictureAt: pictureAt, radioGap: radioGap)
         if phase == .check || phase == .done { return nil }
         if phase == .follow && moves.holding(now) {
-            park(now)
-            return BeniWord.standing(tilt: tilt, pan: pan.offset, gear: gear)
+            park(now, rolling: rolling(now, watch.status))
+            return BeniWord.standing(tilt: tilt, pan: pan.offset, gear: gear, avoid: baseGear)
         }
         if phase == .follow, let hands, hands.left != 0 || hands.right != 0,
            !BeniWatch.late(hands.at, now, BeniDrive.commandAge) { look.handsDrove(now) }
@@ -480,26 +492,51 @@ public struct BeniFollow {
         let seen = headAt.map { (0...Self.poseLimit).contains(now - $0) } ?? false
         look.step(now, head: (yaw ?? 0) / 10, allowed: phase == .follow && !gap && !lost && seen,
                   wheels: gear != BeniWord.sport)           // never a look turn in Sport
-        push(now, pictureAt: pictureAt, radioGap: radioGap)
+        push(now, watch.status, pictureAt: pictureAt, radioGap: radioGap)
+        watch.inSport = gear == BeniWord.sport
         let driven = wheels != (0, 0)
         return BeniWord.standing(tilt: tilt, throttle: wheels.throttle, turn: driven ? wheels.turn : look.offset,
-                                 pan: pan.offset, gear: gear)
+                                 pan: pan.offset, gear: gear, avoid: baseGear)
     }
 
     /// Sport for a forward push in Fast, else the chosen gear. The gear changes only once the
-    /// throttle has been zero for 60 ms, and the new gear starts with 60 ms of zero wheels.
-    private mutating func shift(_ now: Double, allowed: Bool) {
+    /// throttle has been zero for 60 ms, and the new gear starts with 60 ms of zero wheels. Beni
+    /// brakes in Sport before it leaves it.
+    ///
+    /// The first time, Beni is asked for Sport at rest and must report it back before a push may use it.
+    private mutating func shift(_ now: Double, _ status: BeniStatus, allowed: Bool) {
         gearPending = false
+        let resting = drive.out == (0, 0) && zeroSince.map { now - $0 >= Self.gearZero } ?? false
+        if case .asking(let since) = sportCheck {
+            let answered = (status.modeAt ?? -.infinity) > since && status.speedGear == 2
+            if answered { sportCheck = .confirmed }
+            else if let reason, reason != BeniPilot.stopped { sportCheck = .refused }     // Beni sat down or faulted
+            else if !fast || !allowed { sportCheck = .unknown }
+            else if now - since > BeniSport.answerTime { sportCheck = .refused }
+            else { gearPending = true; return }
+        } else if sportCheck == .unknown, fast, allowed, resting, !rolling(now, status) {
+            sportCheck = .asking(since: now)
+            gear = BeniWord.sport
+            gearPending = true
+            return
+        }
         var target = baseGear
-        if fast, allowed, let hands, !BeniWatch.late(hands.at, now, BeniDrive.commandAge),
+        if fast, sportCheck == .confirmed, allowed, let hands, !BeniWatch.late(hands.at, now, BeniDrive.commandAge),
            hands.left + hands.right > 0, drive.want(hands.left, hands.right).0 > 0 { target = BeniWord.sport }
         guard target != gear, target != BeniWord.sport || drive.out.throttle == 0 else { return }
-        guard drive.out.throttle == 0, let zeroSince, now - zeroSince >= Self.gearZero else {
+        guard drive.out.throttle == 0, let zeroSince, now - zeroSince >= Self.gearZero,
+              gear != BeniWord.sport || !rolling(now, status) else {
             gearPending = true                           // wheels at zero until the gear has changed
             return
         }
         gear = target
         gearZeroUntil = now + Self.gearZero
+    }
+
+    /// Still coasting from a Sport push. Never holds the gear for more than 3 s of zero wheels.
+    private func rolling(_ now: Double, _ status: BeniStatus) -> Bool {
+        guard let v = status.velocity, let zeroSince, now - zeroSince < BeniSport.brakeTime else { return false }
+        return abs(v) > BeniSport.slow
     }
 
     private mutating func nod(_ now: Double) {
@@ -525,7 +562,7 @@ public struct BeniFollow {
         moved = now
     }
 
-    private mutating func push(_ now: Double, pictureAt: Double?, radioGap: Bool) {
+    private mutating func push(_ now: Double, _ status: BeniStatus, pictureAt: Double?, radioGap: Bool) {
         hold = ""
         if phase != .follow { hold = "not following" }
         else if lost || gap { hold = "head tracking" }
@@ -533,9 +570,9 @@ public struct BeniFollow {
         else if BeniWatch.late(pictureAt, now, Self.frozen) { hold = "picture frozen" }
         else if hands == nil { hold = "hands released" }
         else if BeniWatch.late(hands?.at, now, BeniDrive.commandAge) { hold = "hands late" }
-        shift(now, allowed: phase == .follow && reason == nil && !lost && !gap)
+        shift(now, status, allowed: phase == .follow && reason == nil && !lost && !gap)
         if hold.isEmpty && (gearPending || now < gearZeroUntil) { hold = "gear change" }
-        drive.map = gear == BeniWord.sport ? sportMap : nil
+        drive.sport = gear == BeniWord.sport
         if hold.isEmpty, let hands {
             wheels = drive.step(now, left: hands.left, right: hands.right)
         } else {
@@ -716,19 +753,19 @@ public struct BeniPilot {
     public private(set) var word: UInt64?
     public private(set) var wordsSent = 0
     public var travelMM = 250.0
-    public var curve = 2.0 { didSet { if curve != oldValue { remap() } } }
-    /// Soft or Standard. Sport as the everyday gear is refused, as on the Mac: turning in place was
-    /// never measured in it. Fast is the way to Sport's speed.
+    public var curve = 2.0
+    /// The everyday word: obstacle avoidance off (`soft`) or on (`standard`), both in Beni's slow gear.
+    /// Sport is refused here: turning in place was never measured in it. Fast is the way to it.
     public private(set) var baseGear = BeniWord.standard
     public var fast = true
-    /// Why Fast gives nothing this run ("no_faster" or "fault"), or "".
+    /// Why Fast gives nothing this run ("refused" or "fault"), or "".
     public private(set) var fastOff = ""
     /// What has been measured, and Beni's own top-speed setting once read. The owner of the pilot
     /// keeps `speeds` between runs.
-    public var speeds = BeniSpeedStore() { didSet { if !filing { learn() } } }
-    public var cap: Double? { didSet { if cap != oldValue { learn() } } }
-    private var filing = false
-    private var sportMap = BeniSpeedMap()
+    public var speeds = BeniSpeedStore()
+    public var cap: Double?
+    /// Whether Beni has reported its sport gear on this link. A refusal lasts until the app connects afresh.
+    public internal(set) var sportCheck = BeniSport.Check.unknown
     private var cooldowns = (motion: -Double.infinity, horn: -Double.infinity)
     private var pendingEvents: [BeniMoves.Event] = []
     private var next: BeniPosture.Goal?
@@ -789,14 +826,15 @@ public struct BeniPilot {
         return out
     }
 
-    private mutating func remap() {
-        let t = speeds.tables(cap: cap)
-        sportMap = BeniSpeedMap(standard: t.standard, sport: t.sport, start: Double(BeniDrive.forwardStart), curve: curve)
-    }
-
-    private mutating func learn() {
-        remap()
-        if fastOff != "fault" { fastOff = speeds.tables(cap: cap).ignored ? "no_faster" : "" }
+    /// Beni's answer about its sport gear, logged once.
+    private mutating func heard(_ new: BeniSport.Check) {
+        guard new != sportCheck else { return }
+        sportCheck = new
+        if new == .confirmed { pendingEvents.append(.note("Beni reports its sport gear")) }
+        if new == .refused {
+            fastOff = "refused"
+            pendingEvents.append(.note("Fast off: Beni did not report its sport gear (reports \(watch.status.speedGear.map(String.init) ?? "nothing"))"))
+        }
     }
 
     /// Files what a finished follow measured. The next one drives by it.
@@ -809,10 +847,7 @@ public struct BeniPilot {
             pendingEvents.append(.note("Fast off for this run: \(why) in Sport"))
         }
         guard !f.samples.got.isEmpty else { return }
-        filing = true
         speeds.add(f.samples, cap: cap)
-        filing = false
-        learn()
     }
 
     public mutating func letGo() { follow?.letGo() }
@@ -839,6 +874,7 @@ public struct BeniPilot {
         if posture != nil { lastStop = "The link to Beni was lost" }
         if let f = follow { file(f) }
         follow = nil
+        if sportCheck != .refused { sportCheck = .unknown }
         posture = nil
         next = nil
         watch = BeniWatch()
@@ -860,12 +896,13 @@ public struct BeniPilot {
         } else if follow != nil {
             follow?.drive.travelMM = travelMM
             follow?.drive.curve = curve
-            follow?.sportMap = sportMap
+            follow?.sportCheck = sportCheck
             follow?.fast = fast && fastOff.isEmpty
             follow?.baseGear = baseGear
             follow?.tick(now, &watch)
             word = follow?.request(now, &watch, pictureAt: pictureAt,
                                    radioGap: gapSince.map { now - $0 > Self.gapLimit } ?? false)
+            heard(follow?.sportCheck ?? .unknown)
         } else {
             word = nil
         }
@@ -909,6 +946,7 @@ public struct BeniPilot {
         guard wanted, now >= retryAt, watch.status.robotState != nil, watch.status.modeAt != nil,
               !watch.status.isFolded else { return }
         watch.startAgain()
+        watch.inSport = false
         var f = BeniFollow()
         f.gear = baseGear
         f.moves = BeniMoves(motionUntil: cooldowns.motion, hornUntil: cooldowns.horn)

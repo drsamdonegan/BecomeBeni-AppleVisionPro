@@ -15,7 +15,8 @@ final class BeniMovesTests: XCTestCase {
     func testMovesGearsAndFastSendTheMacsWords() {
         let runs = BeniPilotTests.vectors["cockpit"] as? [[String: Any]] ?? []
         XCTAssertEqual(runs.compactMap { $0["name"] as? String }, ["moves", "dance", "normal", "fast"])
-        for run in runs {
+        // "fast" was recorded with Sport in the bits Mondo gives to obstacle avoidance: BeniSportTests covers it.
+        for run in runs where run["name"] as? String != "fast" {
             let name = run["name"] as? String ?? "?"
             var beni = BeniPilotTests.Broadcasts(run), pilot = BeniPilot(), want: UInt64?
             let words = tools.expected(run)
@@ -26,7 +27,7 @@ final class BeniMovesTests: XCTestCase {
                 guard let i = p[0] as? Int, let q = p[2] as? Double else { continue }
                 pictures[i] = .some((p[1] as? Double).map { BeniShift(dx: $0, quality: q) })
             }
-            pilot.fast = run["speed"] as? String == "fast"
+            pilot.fast = false
             pilot.begin()
             for i in 0..<(run["steps"] as? Int ?? 0) {
                 let now = Double(i) * 0.01
@@ -69,17 +70,6 @@ final class BeniMovesTests: XCTestCase {
             if name == "moves" {
                 XCTAssertEqual(stunts, [1 << 50: 10, 1 << 51: 9, 2 << 51: 9, 3 << 51: 9, 4 << 51: 9], "one press, one stunt")
             }
-        }
-    }
-
-    func testTheFastMapMatchesTheMac() {
-        let rows = BeniPilotTests.vectors["speed"] as? [[Any]] ?? []
-        XCTAssertEqual(rows.count, 6)
-        for row in rows {
-            let measured = row[1] as? Int == 1
-            let map = BeniSpeedMap(sport: measured ? BeniSpeedMap.startingSport : nil, curve: row[0] as? Double ?? 0)
-            let want = (row[2] as? [[Int]] ?? []).map { $0[1] }
-            XCTAssertEqual((0...40).map { map.counts(Double($0) / 40) }, want)
         }
     }
 
@@ -163,51 +153,5 @@ final class BeniMovesTests: XCTestCase {
         XCTAssertTrue(pilot.choose(gear: BeniWord.soft, r.end))
         r = tools.run(&pilot, from: r.end, seconds: 0.5)
         XCTAssertEqual(pilot.word.map { Int($0 >> 56) }, BeniWord.soft)
-    }
-
-    func testALeanFaultInSportTurnsFastOffForTheRun() {
-        var pilot = BeniPilot()
-        pilot.begin()
-        var r = tools.run(&pilot, from: 0, seconds: 7)
-        r = tools.run(&pilot, from: r.end, seconds: 1, push: (250, 250))
-        XCTAssertEqual(pilot.word.map { Int($0 >> 56) }, BeniWord.sport)
-        r = tools.run(&pilot, from: r.end, seconds: 4, push: (250, 250),
-                      status: { [tools] t in var s = tools.good(t); s.rollTenths = 600; return s })
-        XCTAssertEqual(pilot.fastOff, "fault")
-        r = tools.run(&pilot, from: r.end, seconds: 9)
-        XCTAssertEqual(pilot.state, .running)
-        _ = tools.run(&pilot, from: r.end, seconds: 1, push: (250, 250))
-        XCTAssertEqual(pilot.word.map { Int($0 >> 56) }, BeniWord.standard)
-    }
-
-    func testMeasurementsAreKeptAndDecideFast() throws {
-        func filled(_ sport: Double, _ n: Int = 20) -> BeniSpeedSamples {
-            var s = BeniSpeedSamples()
-            var t = 0.0
-            for (gear, factor) in [(1, 1.0), (2, sport)] {
-                for counts in [400, 600, 800, 1000] {
-                    s.command(t, counts, 0, gear)
-                    for k in 0..<n { s.row(t + 0.7 + Double(k) * 0.05, BeniSpeedMap.speed(BeniSpeedMap.standardTable, at: Double(counts)) * factor) }
-                    t += 5
-                }
-            }
-            return s
-        }
-        var store = BeniSpeedStore()
-        XCTAssertFalse(store.tables(cap: nil).ignored)
-        store.add(filled(1.6), cap: 1.5)
-        XCTAssertFalse(store.tables(cap: 1.5).ignored)
-        XCTAssertEqual(store.tables(cap: 1.5).sport.count, 4)
-        XCTAssertEqual(store.tables(cap: 2).sport, BeniSpeedMap.startingSport, "another top-speed setting starts again")
-        let back = try JSONDecoder().decode(BeniSpeedStore.self, from: JSONEncoder().encode(store))
-        XCTAssertEqual(back, store)
-        var same = BeniSpeedStore()
-        same.add(filled(1.0), cap: nil)
-        XCTAssertFalse(same.tables(cap: nil).ignored, "not judged before Beni's own setting was read")
-        same.add(filled(1.0), cap: 1.5)
-        XCTAssertTrue(same.tables(cap: 1.5).ignored)
-        var pilot = BeniPilot()
-        pilot.speeds = same
-        XCTAssertEqual(pilot.fastOff, "no_faster")
     }
 }

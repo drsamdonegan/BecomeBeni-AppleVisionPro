@@ -232,39 +232,43 @@ final class BeniExtrasTests: XCTestCase {
 
     private func value(_ v: Float, code: UInt64 = 0) -> [UInt8] { Protobuf.u32(3, code) + Protobuf.f32(5, v) }
 
-    func testALowTopSpeedIsRaisedOnceAtRestAndReadBack() {
+    func testTheTopSpeedIsReadAndRaisedOnlyWhenAskedAtRest() {
         let link = Link()
         var top = BeniTopSpeed()
-        top.step(0, atRest: false, link)
-        XCTAssertEqual(link.requests.map(\.data), hexes("query"))
+        top.step(0, atRest: true, link)
+        XCTAssertEqual(link.requests.map(\.data), [1, 2, 3].map { [0x08, 0x01, 0x10, $0, 0x1A, 0x02, 0x00, 0x00] })
         link.replies[1] = ("device/cmd/parameter/query_rsp", hex("query_reply"))
         link.reply("device/cmd/parameter/query_rsp", value(90), to: 2)
-        top.step(0.1, atRest: false, link)
+        link.reply("device/cmd/parameter/query_rsp", value(2), to: 3)
+        top.step(0.1, atRest: true, link)
+        XCTAssertTrue(top.isDone)
         XCTAssertEqual(top.cap, 1.5)
-        for i in 0..<50 { top.step(0.2 + Double(i) * 0.1, atRest: false, link) }
-        XCTAssertEqual(link.requests.count, 2, "never while Beni moves")
+        XCTAssertEqual(link.requests.count, 3, "nothing is set unasked")
+        top.raise()
+        top.step(0.2, atRest: false, link)
+        XCTAssertEqual(link.requests.count, 3, "never while Beni moves")
         top.step(6, atRest: true, link)
-        XCTAssertEqual(link.requests.last?.data, hex("update"))
+        XCTAssertEqual(link.requests.last?.data, [0x08, 0x01, 0x10, 0x01, 0x1D, 0, 0, 0, 0x41, 0x22, 0x02, 0, 0])
         link.reply("device/cmd/parameter/update_rsp", [0x08, 0x00])
         top.step(6.1, atRest: true, link)
-        XCTAssertEqual(link.requests.count, 4)
-        link.reply("device/cmd/parameter/query_rsp", value(2))
+        link.reply("device/cmd/parameter/query_rsp", value(8))
         top.step(6.2, atRest: true, link)
         XCTAssertTrue(top.isDone)
-        XCTAssertEqual(top.cap, 2)
+        XCTAssertEqual(top.cap, 8)
+        top.raise()
         top.step(9, atRest: true, link)
-        XCTAssertEqual(link.requests.count, 4)
+        XCTAssertEqual(link.requests.count, 5, "already at Beni's maximum")
     }
 
-    func testAnUnreadableOrHighTopSpeedChangesNothing() {
-        for answer in [nil, value(2), value(3), value(1, code: 5)] as [[UInt8]?] {
+    func testAnUnreadableTopSpeedCannotBeRaised() {
+        for answer in [nil, value(1, code: 5)] as [[UInt8]?] {
             let link = Link()
             var top = BeniTopSpeed()
             top.step(0, atRest: true, link)
-            if let answer { link.reply("q", answer, to: 1); link.reply("q", answer, to: 2) }
-            for i in 1..<60 { top.step(Double(i) * 0.1, atRest: true, link) }
+            if let answer { for n in 1...3 { link.reply("q", answer, to: UInt32(n)) } }
+            for i in 1..<60 { top.step(Double(i) * 0.1, atRest: true, link); top.raise() }
             XCTAssertTrue(top.isDone)
-            XCTAssertEqual(link.requests.count, 2)
+            XCTAssertEqual(link.requests.count, 3)
         }
     }
 

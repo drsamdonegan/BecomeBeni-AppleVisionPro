@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- **Top speed: Fast** now asks for Beni's sport gear in the bits Mondo documents for it (54–55).
+  Earlier versions sent it in the obstacle avoidance bits (56–57), and Beni stayed at about 1 m/s.
+- The app drives in the sport gear only after Beni reports it, and turns Fast off if it does not.
+- In Fast, speed builds slowly and is full by 80% of the reach. Turning is gentler at speed.
+- **Gear** (Soft, Standard) is now **Avoid obstacles** (Off, On), as Mondo documents those bits.
+- Beni's own speed limit is no longer changed automatically. **Raise to 8** sets it when you ask.
+- **Not yet confirmed on a real Beni.** Mondo lists 24.9 km/h: make the first drive in a large,
+  clear space with small pushes.
+
 ## 0.2.0 (2026-12-22)
 
 - BecomeBeni now flies Beni from Vision Pro alone. The headset holds Beni's owner session and runs

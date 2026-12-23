@@ -14,15 +14,22 @@ listen through Beni.
 
 ## Features
 
-Everything below has been flown on a real Beni by the maintainer (one robot and one headset,
-22 December 2026).
+Everything below except the sport gear in **Top speed: Fast** has been flown on a real Beni by the
+maintainer (one robot and one headset, 22 December 2026).
 
 - **First-person view.** Beni's camera on a large panel in Vision Pro.
 - **Look.** Turn your head and Beni tilts and turns its body to follow.
 - **Two-hand tank drive.** Pinch with both hands and push each hand forward or back, like tank
   tracks. Let go to stop.
-- **Gear and top speed.** Soft or Standard gear; **Top speed: Fast** uses Beni's faster gear for
-  forward pushes. Reverse is unchanged.
+- **Top speed.** **Normal** stays in Beni's slow gear, about 1 m/s. **Fast** asks Beni for its sport
+  gear for forward pushes: speed builds slowly and is full by 80% of the reach set in **Settings**.
+  Fast switches itself off if Beni does not report that gear. Reverse is unchanged. **The sport
+  gear is not yet confirmed on a real Beni.** Mondo lists a top speed of 24.9 km/h, so see
+  [First drive in Fast](#first-drive-in-fast).
+- **Raise to 8.** Shown when Beni reports its own speed limit and it is below 8 m/s. Beni keeps the
+  new limit, in every app.
+- **Avoid obstacles** (Off, On) sends the setting Mondo documents for Beni's own avoidance. Before
+  0.3.0 this control was labelled **Gear**. Do not rely on it to stop Beni.
 - **Voice.** **Listen** plays Beni's microphone in the headset. **Hold to talk** and **Open mic**
   play your voice through Beni's speaker. **Beni noise** filters Beni's motor and fan sound.
 - **Moves.** Horn, jump, flips in four directions and a dance, each only when Beni is standing and
@@ -111,6 +118,16 @@ Keychain and deletes the file the first time it opens.
 6. Pinch with both hands to drive and let go to stop. Turn your head to look.
 7. **Stop** ends the flight and levels Beni. **Sit** sits Beni down.
 
+### First drive in Fast
+
+**Top speed: Fast** is selected by default, and the app asks Beni for the sport gear, at rest, as soon
+as driving starts. **Normal**, in the driving controls, keeps to the slow gear.
+
+The sport gear has only been checked against a stand-in Beni on a Mac. Its real speed, stopping
+distance and stability have not been measured, and Mondo lists 24.9 km/h. Make the first drive in a
+large, clear, level space with people well back and someone watching Beni. Start with small pushes
+and work up.
+
 ## Known limits
 
 - **No independent stop if the headset vanishes mid-drive.** If the battery dies, Wi-Fi drops or
@@ -119,7 +136,8 @@ Keychain and deletes the file the first time it opens.
 - Installing needs a Mac, Xcode and an Apple developer account. There is no TestFlight or App
   Store build, and pairing cannot yet be done from the app itself.
 - Tested on one Beni and one Vision Pro.
-- Fast's real top speed on the headset-only app has not been measured.
+- The sport gear used by Fast is not yet confirmed on a real Beni. Its speed, stopping distance and
+  stability have not been measured.
 
 ## Safety
 
